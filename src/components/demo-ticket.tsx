@@ -95,6 +95,12 @@ export function DemoTicket({
         {amountMessage ?? `You hold ${held.toFixed(2)} · ${cash.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${COLLATERAL_SYMBOL} available`}
       </p>
       <p className="mt-2 text-right text-xs text-muted">{quoteLine}</p>
+      {market.mirrored ? (
+        <p className="mt-2 text-xs text-glow">Priced by Hyperliquid HIP-4 ±3¢</p>
+      ) : null}
+      {market.mirrored ? (
+        <p className="text-xs text-faint">Vault: empty, funded by $POLYSIUM fees</p>
+      ) : null}
       <div className="mt-3 flex gap-2">
         {chips.map((chip) => (
           <button

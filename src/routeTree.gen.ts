@@ -16,6 +16,7 @@ import { Route as InvestRouteImport } from './routes/invest'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as ProRouteImport } from './routes/pro'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as VaultRouteImport } from './routes/vault'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
 import { Route as MarketIdRouteImport } from './routes/market.$id'
 
@@ -54,6 +55,11 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VaultRoute = VaultRouteImport.update({
+  id: '/vault',
+  path: '/vault',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CSlugRoute = CSlugRouteImport.update({
   id: '/c/$slug',
   path: '/c/$slug',
@@ -73,6 +79,7 @@ export interface FileRoutesByFullPath {
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
   '/terms': typeof TermsRoute
+  '/vault': typeof VaultRoute
   '/c/$slug': typeof CSlugRoute
   '/market/$id': typeof MarketIdRoute
 }
@@ -84,6 +91,7 @@ export interface FileRoutesByTo {
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
   '/terms': typeof TermsRoute
+  '/vault': typeof VaultRoute
   '/c/$slug': typeof CSlugRoute
   '/market/$id': typeof MarketIdRoute
 }
@@ -96,6 +104,7 @@ export interface FileRoutesById {
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
   '/terms': typeof TermsRoute
+  '/vault': typeof VaultRoute
   '/c/$slug': typeof CSlugRoute
   '/market/$id': typeof MarketIdRoute
 }
@@ -109,6 +118,7 @@ export interface FileRouteTypes {
     | '/portfolio'
     | '/pro'
     | '/terms'
+    | '/vault'
     | '/c/$slug'
     | '/market/$id'
   fileRoutesByTo: FileRoutesByTo
@@ -120,6 +130,7 @@ export interface FileRouteTypes {
     | '/portfolio'
     | '/pro'
     | '/terms'
+    | '/vault'
     | '/c/$slug'
     | '/market/$id'
   id:
@@ -131,6 +142,7 @@ export interface FileRouteTypes {
     | '/portfolio'
     | '/pro'
     | '/terms'
+    | '/vault'
     | '/c/$slug'
     | '/market/$id'
   fileRoutesById: FileRoutesById
@@ -143,6 +155,7 @@ export interface RootRouteChildren {
   PortfolioRoute: typeof PortfolioRoute
   ProRoute: typeof ProRoute
   TermsRoute: typeof TermsRoute
+  VaultRoute: typeof VaultRoute
   CSlugRoute: typeof CSlugRoute
   MarketIdRoute: typeof MarketIdRoute
 }
@@ -198,6 +211,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/vault': {
+      id: '/vault'
+      path: '/vault'
+      fullPath: '/vault'
+      preLoaderRoute: typeof VaultRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/c/$slug': {
       id: '/c/$slug'
       path: '/c/$slug'
@@ -223,6 +243,7 @@ const rootRouteChildren: RootRouteChildren = {
   PortfolioRoute: PortfolioRoute,
   ProRoute: ProRoute,
   TermsRoute: TermsRoute,
+  VaultRoute: VaultRoute,
   CSlugRoute: CSlugRoute,
   MarketIdRoute: MarketIdRoute,
 }

@@ -30,6 +30,8 @@ export type Market = {
   voided?: boolean;
   winner?: number;
   resolutionSource?: string;
+  /** Mirrored from a Hyperliquid HIP-4 outcome book. */
+  mirrored?: boolean;
   layout?: "binary" | "multi" | "sports" | "updown";
   spot?: number;
   target?: number;

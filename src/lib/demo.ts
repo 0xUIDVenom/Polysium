@@ -113,6 +113,7 @@ export function buildDemoMarkets(now = Date.now()): Market[] {
       outcomes,
       blurb: row.rules,
       resolutionSource: row.source,
+      mirrored: row.category === "crypto" || row.category === "macro",
       feeBps: 0,
       settled: false,
       voided: false,

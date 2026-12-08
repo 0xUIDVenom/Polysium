@@ -147,6 +147,7 @@ function Frame({ children }: { children: ReactNode }) {
         <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4">
           <div className="flex w-max items-center gap-1 pr-6">
             <Link to="/" className={`shrink-0 px-2 py-2 text-sm ${path === "/" ? "nav-underline font-semibold" : "text-muted"}`}>Trending</Link>
+            <Link to="/vault" className={`shrink-0 px-2 py-2 text-sm ${path === "/vault" ? "nav-underline font-semibold" : "text-muted"}`}>Vault</Link>
             <Link to="/combos" className="shrink-0 px-2 py-2 text-sm text-muted">Combos</Link>
             <Link to="/c/$slug" params={{ slug: "live" }} className="shrink-0 px-2 py-2 text-sm text-muted">Breaking</Link>
             <Link to="/c/$slug" params={{ slug: "trending" }} className="shrink-0 px-2 py-2 text-sm text-muted">New</Link>
@@ -174,6 +175,9 @@ function Frame({ children }: { children: ReactNode }) {
               </button>
               {more ? (
                 <div className="absolute right-0 z-50 mt-1 w-48 rounded-xl border border-line bg-surface p-1 shadow-lg">
+                  <Link to="/vault" className="block rounded-lg px-3 py-2 text-sm hover:bg-surface-2" onClick={() => setMore(false)}>
+                    Vault
+                  </Link>
                   <Link to="/portfolio" className="block rounded-lg px-3 py-2 text-sm hover:bg-surface-2" onClick={() => setMore(false)}>
                     Portfolio
                   </Link>

@@ -8,6 +8,7 @@ import { categoryLabel, compactUsd, type Market } from "@/lib/markets";
 import { useCatalog } from "@/lib/catalog";
 import { demoMode } from "@/lib/demo";
 import { useDemoBook } from "@/lib/demo-book";
+import { useSignedQuote } from "@/lib/use-signed-quote";
 
 const ranges = ["1H", "6H", "1D", "1W", "1M", "ALL"] as const;
 
@@ -105,6 +106,7 @@ function MarketBody({ id }: { id: string }) {
           />
         </div>
         <p className="mt-2 text-xs text-faint tabular-nums">{compactUsd(market.volume)} Vol · {market.closes}</p>
+        <Hip4Line market={market} />
         <ul className="mt-4 divide-y divide-line">
           {market.outcomes.map((outcome) => (
             <li key={outcome.id} className="flex flex-wrap items-center gap-3 py-3">
@@ -159,6 +161,13 @@ function MarketBody({ id }: { id: string }) {
       </div>
     </div>
   );
+}
+
+function Hip4Line({ market }: { market: Market }) {
+  const quote = useSignedQuote(market.mirrored ? market.onchainId ?? null : null, market.onchainId ?? null);
+  if (!market.mirrored) return null;
+  const mid = quote.data ? ` · mid ${(quote.data.priceBps / 100).toFixed(1)}¢` : "";
+  return <p className="mt-2 text-xs text-glow">Priced by Hyperliquid HIP-4 ±3¢{mid}</p>;
 }
 
 function UpDown({
