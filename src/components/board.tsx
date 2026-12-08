@@ -122,6 +122,15 @@ export function HomeBoard() {
     volume: catalog.markets.filter((market) => market.category === slug).reduce((sum, market) => sum + market.volume, 0),
   }));
 
+  if (catalog.status === "unconfigured" || (catalog.status === "ready" && catalog.markets.length === 0)) {
+    return (
+      <div className="rounded-xl border border-line px-4 py-16 text-center">
+        <h1 className="text-2xl font-semibold">Launching soon</h1>
+        <p className="mt-2 text-sm text-muted">Markets show up here after they exist on Elysium.</p>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
