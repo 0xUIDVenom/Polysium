@@ -56,6 +56,20 @@ Not better, on purpose, tonight:
 - No challenge bond yet.
 - The signer reference can hold more than one key so a local 2-of-3 quote is possible. Production should split the keys. The service reads Hyperliquid `outcomeMeta` and `l2Book` for coin `#outcome*10`.
 
+## HIP-4 precompile, not live
+
+Checked on 8 Dec 2026. Elysium mainnet (chain 99901, block 20,301,487) and testnet (chain 99801, block 35,090,368) do not serve Hyperliquid's HIP-4 reads.
+
+HyperEVM (chain 999) does. `eth_call` to `0x0000000000000000000000000000000000000814` with `abi.encode(uint32 outcome)` returns three words: `status`, `settledValue` (1e8 = 1.0), `question`. A call for outcome 1 returned status 3 (settled and pruned) and `question = 2^32-1`. `eth_getCode` on that address is still `0x`, because a precompile is not bytecode.
+
+On both Elysium chains the same call to `0x814`, and the same empty-code check for `0x800`, `0x806`, `0x80c`, `0x815`, `0x0e16`, and `0x3333…3333`, returns empty `0x`. Cast warns that the contract code is empty. The Nitro precompiles are present: `0x64` has code `0xfe` and `arbOSVersion()` returns 116. So the RPC can see a real precompile. The HyperCore ones are not among them. Kinetiq's own write-up still says the market-data precompile and `ElysiumCoreWriter` ship in a later ArbOS upgrade, and that the address and ABI are not published.
+
+The signed 2-of-3 feed stays the price and the result. When a precompile exists, it becomes a drop-in in front of that feed:
+
+- The feed owner queues a precompile address and the call shapes. The queue waits 48 hours, the same timelock as signer rotation. Until it executes, the address stays zero and every trade uses the signed quote.
+- A read is `staticcall` with `abi.encode(uint32 outcome)`, no function selector, matching HyperEVM `0x814` for settlement. The mid, once Kinetiq publishes it, is the outcome book's best bid and offer (HyperEVM reads that book through the BBO precompile using asset id `100_000_000 + 10 * outcome + side`). The queued address is whatever Kinetiq actually ships, not a hardcoded `0x814`.
+- If the call returns empty, reverts, or the included timestamp is older than 45 seconds, the trade uses the signed quote. A settled read (`status == 2`) finalizes the market with `settledValue` and does not need signers. Status 3 (pruned) does not.
+
 ## Risks that remain
 
 The signers, and the Hyperliquid API they read, are trusted inside the 3¢ band and the 45-second window. A leaked key inside that window can move the mid, not invent a price outside the clamp. After the set rotates, old quotes die because the epoch is part of the signature.
