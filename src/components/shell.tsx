@@ -67,10 +67,6 @@ function Frame({ children }: { children: ReactNode }) {
           <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight">
             <Mark className="mark-glow size-7" title="Polysium" />
             <span className="hidden font-semibold sm:inline">Polysium</span>
-            <span className="rounded-md bg-[#7B8BFA]/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#c5ceff] uppercase">Beta</span>
-            {demoMode ? (
-              <span className="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase">Demo</span>
-            ) : null}
           </Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
             <Link to="/" className={`px-2 py-2 text-sm font-semibold ${path === "/" ? "nav-underline" : "text-muted"}`}>Predict</Link>
@@ -82,7 +78,7 @@ function Frame({ children }: { children: ReactNode }) {
               ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search markets"
+              placeholder="Search Polysium..."
               suppressHydrationWarning
               className="h-10 w-full rounded-full border border-line bg-surface pr-10 pl-10 text-sm outline-none placeholder:text-faint focus:border-primary"
             />
@@ -134,11 +130,15 @@ function Frame({ children }: { children: ReactNode }) {
             ) : (
               <button
                 onClick={() => setConnectOpen(true)}
-                className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-ink"
+                className="h-10 rounded-full bg-primary px-4 text-sm font-semibold text-primary-ink"
               >
-                Connect
+                Connect wallet
               </button>
             )}
+            <span className="rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-glow uppercase">Beta</span>
+            {demoMode ? (
+              <span className="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase">Demo</span>
+            ) : null}
             <Link to="/docs" aria-label="Help" className="grid size-10 place-items-center text-muted hover:text-fg">
               <CircleHelp className="size-4" />
             </Link>

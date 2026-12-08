@@ -157,7 +157,7 @@ export function HomeBoard() {
                 </li>
               ))}
             </ul>
-            <Link to="/" className="mt-3 flex h-9 items-center justify-center rounded-lg border border-line text-sm font-semibold">
+            <Link to="/" className="mt-3 flex h-9 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-ink">
               Explore all
             </Link>
           </section>
@@ -256,8 +256,8 @@ function Gauge({ value }: { value: number }) {
   return (
     <span className="ml-auto shrink-0">
       <svg viewBox="0 0 36 22" className="h-8 w-12" aria-hidden>
-        <path d="M3 19a15 15 0 0 1 30 0" fill="none" stroke="#2a2e3a" strokeWidth="3" />
-        <path d="M3 19a15 15 0 0 1 30 0" fill="none" stroke="#7b8bfa" strokeWidth="3" strokeDasharray="50" strokeDashoffset={offset} />
+        <path d="M3 19a15 15 0 0 1 30 0" fill="none" stroke="#1e2133" strokeWidth="3" />
+        <path d="M3 19a15 15 0 0 1 30 0" fill="none" stroke="#8b9cff" strokeWidth="3" strokeDasharray="50" strokeDashoffset={offset} />
       </svg>
     </span>
   );

@@ -229,7 +229,10 @@ function UpDown({
             <span key={slot} className="rounded-full bg-surface-2 px-2 py-0.5 text-xs tabular-nums">{slot}</span>
           ))}
         </div>
-        <button className="mt-4 text-sm font-semibold" onClick={() => setBookOpen(!bookOpen)}>Order book</button>
+        <button className="mt-4 flex h-11 w-full items-center justify-between rounded-lg border border-line px-3 text-sm font-semibold" onClick={() => setBookOpen(!bookOpen)}>
+          Order book
+          <span className="text-xs font-normal text-faint">$0 Vol.</span>
+        </button>
         {bookOpen ? (
           <div className="mt-2 grid grid-cols-2 gap-2 text-xs tabular-nums text-muted">
             <p>Up {cents(up)}¢ · {compactUsd(market.volume * (up / 100))}</p>
@@ -238,24 +241,49 @@ function UpDown({
         ) : null}
         <p className="mt-4 text-sm text-muted">{market.blurb}</p>
       </article>
-      <aside className="space-y-4 lg:col-span-4 lg:sticky lg:top-24">
+      <aside className="space-y-3 lg:col-span-4 lg:sticky lg:top-24">
         <div className="rounded-xl border border-line bg-surface p-4">
-          <p className="text-sm font-semibold">One-tap buy</p>
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="flex items-center gap-2">
+            <AssetIcon market={market} className="size-8" />
+            <div>
+              <p className="text-sm font-semibold">{market.title}</p>
+              <p className="text-xs text-up">Up</p>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-3 text-sm">
+            <span className="font-semibold">Buy</span>
+            <span className="text-muted">Sell</span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button className="btn-yes h-11 bg-yes text-sm font-semibold text-yes-fg">Up {cents(up)}¢</button>
+            <button className="btn-no h-11 bg-surface-2 text-sm font-semibold text-muted">Down {cents(100 - up)}¢</button>
+          </div>
+          <button
+            onClick={() => tap(10)}
+            className="mt-3 h-11 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink"
+          >
+            {entered ? "Trade" : "Continue in demo"}
+          </button>
+          <p className="mt-4 text-sm font-semibold">One-tap buy</p>
+          <div className="mt-2 grid grid-cols-3 gap-2">
             {[5, 25, 100].map((amount) => (
-              <button key={amount} onClick={() => tap(amount)} className="btn-yes h-16 bg-yes text-yes-fg">
+              <button key={amount} onClick={() => tap(amount)} className="btn-chip h-16 bg-surface-2">
                 <span className="block text-sm font-semibold">${amount}</span>
-                <span className="text-[11px] opacity-80">win ${Math.round(amount / (up / 100))}</span>
+                <span className="text-[11px] text-up">win ${Math.round(amount / (up / 100)).toLocaleString("en-US")}</span>
               </button>
             ))}
           </div>
+          <p className="mt-3 text-center text-[11px] text-faint">By trading, you accept the market rules.</p>
         </div>
-        <ul className="space-y-2">
+        <ul className="space-y-1">
           {peers.map((item) => (
             <li key={item.id}>
-              <Link to="/market/$id" params={{ id: item.id }} className="flex items-center justify-between rounded-lg px-1 py-1 text-sm hover:bg-surface">
-                <span>{item.title}</span>
-                <span className="tabular-nums text-up">{Math.round(item.outcomes[0]?.price ?? 0)}% Up</span>
+              <Link to="/market/$id" params={{ id: item.id }} className="flex items-center justify-between rounded-lg px-1 py-1.5 text-sm hover:bg-surface">
+                <span className="inline-flex items-center gap-2">
+                  <AssetIcon market={item} className="size-5" />
+                  {item.title.replace(" Up or Down · 5m", "")}
+                </span>
+                <span className="tabular-nums text-down">{Math.round(100 - (item.outcomes[0]?.price ?? 50))}% </span>
               </Link>
             </li>
           ))}
