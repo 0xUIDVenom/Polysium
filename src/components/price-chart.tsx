@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Mark } from "@/components/mark";
 
-const COLORS = ["#3dce86", "#7b8bfa", "#e2b15b", "#5eb1ff", "#e25b6a"];
+const COLORS = ["#7b8bfa", "#22c38e", "#8b9cff", "#f0526a", "#aeb8ff"];
 
 type Series = { name: string; data: number[] };
 
@@ -107,12 +107,12 @@ export function PriceChart({
                 x2={plotW}
                 y1={padY + (1 - (target - min) / span) * plotH}
                 y2={padY + (1 - (target - min) / span) * plotH}
-                stroke="#e2b15b"
+                stroke="#7b8bfa"
                 strokeDasharray="4 4"
                 strokeWidth="1.5"
               />
-              <rect x={8} y={padY + (1 - (target - min) / span) * plotH - 16} width="52" height="16" rx="8" fill="#1d2025" stroke="#e2b15b" />
-              <text x={34} y={padY + (1 - (target - min) / span) * plotH - 5} textAnchor="middle" fill="#e2b15b" fontSize="10">
+              <rect x={8} y={padY + (1 - (target - min) / span) * plotH - 16} width="52" height="16" rx="8" fill="#12141a" stroke="#7b8bfa" />
+              <text x={34} y={padY + (1 - (target - min) / span) * plotH - 5} textAnchor="middle" fill="#8b9cff" fontSize="10">
                 {targetLabel}
               </text>
             </g>

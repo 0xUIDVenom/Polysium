@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #0b0c10;
-  --color-surface: #1d2025;
-  --color-surface-2: #262a31;
+  --color-bg: #07080c;
+  --color-surface: #12141a;
+  --color-surface-2: #1c1f29;
   --color-fg: #f4f5f8;
-  --color-muted: #9aa3af;
-  --color-line: #2c313a;
+  --color-muted: #b4b9c4;
+  --color-line: #2a2e3a;
   --color-primary: #7b8bfa;
   --color-primary-ink: #0b0c10;
   --color-glow: #8b9cff;
-  --color-up: #3dce86;
-  --color-down: #e25b6a;
-  --color-yes: #1f8b4c;
-  --color-yes-fg: #ffffff;
-  --color-no: #c23a4a;
-  --color-no-fg: #ffffff;
+  --color-up: #22c38e;
+  --color-down: #f0526a;
+  --color-yes: #22c38e;
+  --color-yes-fg: #06281c;
+  --color-no: #f0526a;
+  --color-no-fg: #2a0a10;
   --color-info: #aeb8ff;
   --color-series: #d5d8de;
   --color-faint: #9aa3af;
@@ -99,7 +99,7 @@
   box-shadow: inset 0 -2px 0 #7b8bfa;
 }
 .shimmer {
-  background: linear-gradient(90deg, #1d2025 0%, #2a2f38 50%, #1d2025 100%);
+  background: linear-gradient(90deg, #12141a 0%, #1c1f29 50%, #12141a 100%);
   background-size: 200% 100%;
   animation: shimmer 1.2s ease-in-out infinite;
 }
@@ -128,12 +128,12 @@
 }
 @keyframes flash-up {
   0% {
-    color: #3dce86;
+    color: #22c38e;
   }
 }
 @keyframes flash-down {
   0% {
-    color: #ff5d6c;
+    color: #f0526a;
   }
 }
 .live-pip {

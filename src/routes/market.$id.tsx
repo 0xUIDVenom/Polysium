@@ -210,7 +210,7 @@ function UpDown({
         <div className="mt-4 flex flex-wrap items-end gap-6">
           <div>
             <p className="text-xs text-faint">Price to beat</p>
-            <p className="text-xl font-semibold tabular-nums text-[#e2b15b]">{money(target)}</p>
+            <p className="text-xl font-semibold tabular-nums text-primary">{money(target)}</p>
           </div>
           <div>
             <p className="text-xs text-faint">Current price</p>

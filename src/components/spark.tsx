@@ -22,13 +22,13 @@ type Props = {
 };
 
 const stroke: Record<Tone, string> = {
-  up: "#3dce86",
-  down: "#ff5d6c",
-  info: "#5b8cff",
+  up: "#22c38e",
+  down: "#f0526a",
+  info: "#7b8bfa",
   series: "#d5d8de",
 };
 
-const palette = ["#3b82f6", "#eab308", "#fb923c", "#38bdf8", "#c084fc"];
+const palette = ["#7b8bfa", "#8b9cff", "#22c38e", "#f0526a", "#aeb8ff"];
 
 export function Spark({ data, tone = "up", height = 72, axis = false }: Props) {
   const [ready, setReady] = useState(false);
@@ -243,14 +243,14 @@ export function MatchChart({
             tickLine={false}
             width={36}
           />
-          <Line type="stepAfter" dataKey="a" stroke="#3dce86" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line type="stepAfter" dataKey="b" stroke="#ff5d6c" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <ReferenceDot x={last} y={left} r={3} fill="#3dce86" stroke="none" />
-          <ReferenceDot x={last} y={right} r={3} fill="#ff5d6c" stroke="none" />
+          <Line type="stepAfter" dataKey="a" stroke="#7b8bfa" strokeWidth={2} dot={false} isAnimationActive={false} />
+          <Line type="stepAfter" dataKey="b" stroke="#22c38e" strokeWidth={2} dot={false} isAnimationActive={false} />
+          <ReferenceDot x={last} y={left} r={3} fill="#7b8bfa" stroke="none" />
+          <ReferenceDot x={last} y={right} r={3} fill="#22c38e" stroke="none" />
         </LineChart>
       </ResponsiveContainer>
-      <Tip name={leftName} value={left} color="#3dce86" lo={lo} hi={hi} />
-      <Tip name={rightName} value={right} color="#ff5d6c" lo={lo} hi={hi} />
+      <Tip name={leftName} value={left} color="#7b8bfa" lo={lo} hi={hi} />
+      <Tip name={rightName} value={right} color="#22c38e" lo={lo} hi={hi} />
     </div>
   );
 }
