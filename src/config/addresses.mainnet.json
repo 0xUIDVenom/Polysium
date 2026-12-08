@@ -1,0 +1,38 @@
+{
+  "chainId": 99901,
+  "explorer": "https://elysium.kinetiq.xyz/explorer",
+  "github": "https://github.com/0xUIDVenom/Polysium",
+  "signers": {
+    "threshold": 2,
+    "count": 3,
+    "timelockHours": 48,
+    "addresses": []
+  },
+  "contracts": [
+    {
+      "name": "Exchange",
+      "address": "",
+      "note": "pending deploy"
+    },
+    {
+      "name": "Vault",
+      "address": "",
+      "note": "pending deploy"
+    },
+    {
+      "name": "Price feed",
+      "address": "",
+      "note": "pending deploy"
+    },
+    {
+      "name": "Vault fee sink",
+      "address": "0x4499aB4fec372f19B09a2a89a8535d2C2CD1dED0",
+      "note": "pending deploy"
+    },
+    {
+      "name": "USDC",
+      "address": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+      "note": "quote token"
+    }
+  ]
+}
