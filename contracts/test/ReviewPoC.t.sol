@@ -30,7 +30,7 @@ contract ReviewPoC is Test {
     function _mk(uint256 n, uint16 fee) internal returns (uint256) {
         string[] memory nm = new string[](n);
         for (uint256 i; i < n; i++) nm[i] = "o";
-        return ex.createMarket("q", "r", "c", "t", nm, false, uint64(block.timestamp + 7 days), address(this), fee, 0, 1_000 * U, 100_000 * U, "u");
+        return ex.createMarket("q", "r", "c", "t", nm, false, uint64(block.timestamp + 7 days), address(this), fee, 0, 1_000 * U, 100_000 * U, "u", 0);
     }
 
     function test_PoC_buyAfterEndTime() public {
@@ -59,7 +59,7 @@ contract ReviewPoC is Test {
         string[] memory nm = new string[](2);
         nm[0] = "a";
         nm[1] = "b";
-        uint256 id = ex.createMarket("q", "r", "c", "t", nm, false, uint64(block.timestamp + 7 days), address(this), 0, 0, 1_000 * U, 10_000 * U, "u");
+        uint256 id = ex.createMarket("q", "r", "c", "t", nm, false, uint64(block.timestamp + 7 days), address(this), 0, 0, 1_000 * U, 10_000 * U, "u", 0);
         assertEq(id, 0);
         vm.prank(alice);
         ex.buy(0, 0, 10 * U, 0);

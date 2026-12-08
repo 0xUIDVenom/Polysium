@@ -14,7 +14,7 @@ forge script script/Deploy.s.sol:Deploy \
   --broadcast
 ```
 
-The script deploys pUSD (6 decimals, `drip()` mints 1,000 pUSD per address per hour), the exchange, and a starter board.
+The script deploys pUSD (6 decimals, `drip()` mints 1,000 pUSD per address per hour), the exchange, and a starter board. Each `createMarket` call passes an opening price for outcome 0 (`1e18` = 100%). The seed reserves are weighted to that price in the same transaction. Pass `0` to open uniform (`1/n`). Allowed prices are `0.01e18`–`0.99e18`, and every other outcome must also be at least `0.01`. The starter board uses 18% Yes on Bitcoin $150k, 22% on Ether $8k, 35% on HYPE $80, 40% on Brent $90, 25% on a Gulf landfall, 45% Hold on the Fed, 48% Democrats for the House, and 42% Harbor. Do not follow creation with a separate buy to move the price off 50%.
 
 Caps set by the script:
 
@@ -55,7 +55,7 @@ forge script script/DeployMainnet.s.sol:DeployMainnet \
   --ledger --broadcast
 ```
 
-Runbook: the signer deploys and sets caps, then creates markets with `resolver = RESOLVER`. If `RESOLVER` is not the signer, the script calls `transferOwnership(RESOLVER)`. The Safe must call `acceptOwnership` before it can pause, change caps, or create markets. Fees are locked at 0 (`MAX_FEE_BPS = 0`). Per-market cap on each `createMarket` is 5,000 collateral units.
+Runbook: the signer deploys and sets caps, then creates markets with `resolver = RESOLVER` and an `openingPriceWad` for outcome 0 (`0` opens uniform). If `RESOLVER` is not the signer, the script calls `transferOwnership(RESOLVER)`. The Safe must call `acceptOwnership` before it can pause, change caps, or create markets. Fees are locked at 0 (`MAX_FEE_BPS = 0`). Per-market cap on each `createMarket` is 5,000 collateral units. The opening price is applied inside `createMarket`; there is no second transaction.
 
 ## Vercel
 

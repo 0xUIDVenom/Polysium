@@ -6,6 +6,7 @@ Hyperliquid HIP-4 prices Yes and No on a merged order book inside HyperCore. Tha
 
 - Locking 1 collateral unit mints one share of every outcome (a complete set).
 - Spot price of outcome i is `(1 / reserve_i) / sum(1 / reserve_j)`. Prices sit in (0, 1) and sum to 1.
+- `createMarket` takes `openingPriceWad` for outcome 0 (0 means uniform). Reserves are weighted to that price in the creation transaction, and the creator is minted the inventory that keeps every outcome fully collateralized. The book is never live at a flat 50% while a later trade sets the real price.
 - A question pays 1 collateral on exactly one outcome. A scalar binary pays `f` and `1 - f`.
 - Fees are locked at 0 for this launch (`MAX_FEE_BPS = 0`). Void redeems never charge a fee.
 - Buy and split stop while paused and at `endTime`. Sell stops at `endTime` but still works while paused. Merge and redeem stay open through pause and after `endTime`. There is no `removeLiquidity`; the seed LP redeems after settle or void.

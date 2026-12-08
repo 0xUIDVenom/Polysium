@@ -49,7 +49,8 @@ contract PolysiumExchangeTest is Test {
             deployerBps,
             10_000 * UNIT,
             1_000_000 * UNIT,
-            "https://polysium.app/resolution/print"
+            "https://polysium.app/resolution/print",
+            0
         );
     }
 
@@ -276,7 +277,7 @@ contract PolysiumExchangeTest is Test {
 
         vm.prank(alice);
         vm.expectRevert(PolysiumExchange.NotOwner.selector);
-        ex.createMarket("x", "y", "crypto", "t", _names(2), false, uint64(block.timestamp + 3 days), alice, 0, 0, 1000 * UNIT, 10_000 * UNIT, "https://example.test");
+        ex.createMarket("x", "y", "crypto", "t", _names(2), false, uint64(block.timestamp + 3 days), alice, 0, 0, 1000 * UNIT, 10_000 * UNIT, "https://example.test", 0);
     }
 
     function test_tradeStopsAtEndTime_mergeAndRedeemStay() public {
@@ -380,6 +381,90 @@ contract PolysiumExchangeTest is Test {
         vm.expectRevert(PolysiumExchange.Closed.selector);
         ex.buy(id, 0, 10 * UNIT, 0);
         ex.settle(id, 0);
+    }
+
+    function test_openingPriceIsSetBeforeAnyTrade() public {
+        uint256 skewed = ex.createMarket(
+            "Will the print clear the line?",
+            "Yes if the published reference is at or above the line.",
+            "crypto",
+            "Price",
+            _names(2),
+            false,
+            uint64(block.timestamp + 7 days),
+            address(this),
+            0,
+            0,
+            10_000 * UNIT,
+            1_000_000 * UNIT,
+            "https://polysium.app/resolution/print",
+            0.7e18
+        );
+        uint256 openYes = ex.priceWad(skewed, 0);
+        uint256 openNo = ex.priceWad(skewed, 1);
+        assertApproxEqAbs(openYes, 0.7e18, 1e12);
+        assertApproxEqAbs(openNo, 0.3e18, 1e12);
+        assertGt(openYes, 0.5e18);
+        assertLt(openNo, 0.5e18);
+        assertEq(ex.volume(skewed), 0);
+        assertEq(ex.totalSupply(ex.tokenId(skewed, 0)) + ex.reserves(skewed, 0), 10_000 * UNIT);
+        assertEq(ex.totalSupply(ex.tokenId(skewed, 1)) + ex.reserves(skewed, 1), 10_000 * UNIT);
+        assertGt(ex.balanceOf(ex.tokenId(skewed, 0), address(this)), 0);
+
+        uint256 flat = _create(2, false, 0, 0);
+        assertEq(ex.priceWad(flat, 0), ex.priceWad(flat, 1));
+        uint256 cheapAtFifty = ex.quoteBuy(flat, 0, 100 * UNIT);
+        uint256 atOpen = ex.quoteBuy(skewed, 0, 100 * UNIT);
+        assertLt(atOpen, cheapAtFifty);
+
+        vm.prank(alice);
+        ex.buy(skewed, 0, 100 * UNIT, 0);
+        assertGt(ex.priceWad(skewed, 0), openYes);
+
+        vm.warp(block.timestamp + 8 days);
+        ex.settle(skewed, 0);
+        vm.prank(alice);
+        ex.redeem(skewed);
+        ex.redeem(skewed);
+        ex.redeemLiquidity(skewed, ex.lpBalance(skewed, address(this)));
+        assertEq(quote.balanceOf(address(ex)), 10_000 * UNIT);
+    }
+
+    function test_openingPriceOutOfRangeReverts() public {
+        vm.expectRevert(PolysiumExchange.BadPrice.selector);
+        ex.createMarket(
+            "q",
+            "r",
+            "crypto",
+            "t",
+            _names(2),
+            false,
+            uint64(block.timestamp + 7 days),
+            address(this),
+            0,
+            0,
+            10_000 * UNIT,
+            1_000_000 * UNIT,
+            "https://example.test",
+            0.005e18
+        );
+        vm.expectRevert(PolysiumExchange.BadPrice.selector);
+        ex.createMarket(
+            "q",
+            "r",
+            "crypto",
+            "t",
+            _names(8),
+            false,
+            uint64(block.timestamp + 7 days),
+            address(this),
+            0,
+            0,
+            10_000 * UNIT,
+            1_000_000 * UNIT,
+            "https://example.test",
+            0.99e18
+        );
     }
 
     function test_nonzeroFeeRejected() public {

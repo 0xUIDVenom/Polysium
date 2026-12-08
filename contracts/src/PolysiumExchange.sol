@@ -29,6 +29,9 @@ contract PolysiumExchange {
     uint16 public constant MAX_FEE_BPS = 0;
     uint256 public constant MIN_RESERVE = 1e6;
     uint256 public constant MIN_SEED = 100e6;
+    /// @notice Opening price of outcome 0, in 1e18 wad. Pass 0 to open uniform.
+    uint256 public constant MIN_PRICE_WAD = 0.01e18;
+    uint256 public constant MAX_PRICE_WAD = 0.99e18;
     uint8 public constant MAX_OUTCOMES = 8;
     uint256 public constant WAD = 1e18;
     uint32 public constant FRACTION = 1_000_000;
@@ -107,7 +110,8 @@ contract PolysiumExchange {
         address resolver,
         bool scalar,
         uint8 outcomeCount,
-        uint16 feeBps
+        uint16 feeBps,
+        uint256 openingPriceWad
     );
     event Traded(
         uint256 indexed marketId,
@@ -144,6 +148,7 @@ contract PolysiumExchange {
     error Reentrancy();
     error CapExceeded();
     error Closed();
+    error BadPrice();
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -258,7 +263,8 @@ contract PolysiumExchange {
         uint16 deployerFeeBps,
         uint256 seed,
         uint256 cap,
-        string calldata resolutionSource
+        string calldata resolutionSource,
+        uint256 openingPriceWad
     ) external onlyOwner nonReentrant returns (uint256 id) {
         if (paused) revert PausedMarket();
         uint256 n = outcomes.length;
@@ -294,10 +300,46 @@ contract PolysiumExchange {
         _pull(msg.sender, seed);
         for (uint8 i = 0; i < n; i++) {
             outcomeNames[id][i] = outcomes[i];
-            reserves[id][i] = seed;
         }
+        _seedReserves(id, uint8(n), seed, openingPriceWad);
 
-        emit MarketCreated(id, msg.sender, resolver, scalar, uint8(n), feeBps);
+        emit MarketCreated(id, msg.sender, resolver, scalar, uint8(n), feeBps, openingPriceWad);
+    }
+
+    /// @dev Reserve_i is proportional to 1/price_i. Inventory `seed - reserve` is minted to the
+    /// creator in this same transaction so supply_i + reserve_i = seed and the book never prints
+    /// a flat 1/n price that a later trade would have to correct.
+    function _seedReserves(uint256 id, uint8 n, uint256 seed, uint256 openingPriceWad) internal {
+        if (openingPriceWad == 0) {
+            for (uint8 i = 0; i < n; i++) reserves[id][i] = seed;
+            return;
+        }
+        if (openingPriceWad < MIN_PRICE_WAD || openingPriceWad > MAX_PRICE_WAD) revert BadPrice();
+
+        uint256[] memory p = new uint256[](n);
+        p[0] = openingPriceWad;
+        uint256 rest = WAD - openingPriceWad;
+        uint256 each = rest / (n - 1);
+        if (each < MIN_PRICE_WAD) revert BadPrice();
+        uint256 acc = openingPriceWad;
+        for (uint8 i = 1; i < n - 1; i++) {
+            p[i] = each;
+            acc += each;
+        }
+        p[n - 1] = WAD - acc;
+        if (p[n - 1] < MIN_PRICE_WAD) revert BadPrice();
+
+        uint256 pMin = p[0];
+        for (uint8 i = 1; i < n; i++) {
+            if (p[i] < pMin) pMin = p[i];
+        }
+        for (uint8 i = 0; i < n; i++) {
+            uint256 r = MulDiv.mulDiv(seed, pMin, p[i]);
+            if (r < MIN_RESERVE || r > seed) revert Depth();
+            reserves[id][i] = r;
+            uint256 inventory = seed - r;
+            if (inventory != 0) _mint(msg.sender, tokenId(id, i), inventory);
+        }
     }
 
     function summary(uint256 id) external view returns (Summary memory s) {
@@ -611,11 +653,14 @@ contract PolysiumExchange {
         walletCost[id][user] = cur > sub ? cur - sub : 0;
     }
 
+    /// @dev True when the only shares are the creator's opening inventory.
     function _seedOnly(uint256 id) internal view returns (bool) {
         if (volume[id] != 0) return false;
+        address creator = markets[id].creator;
         uint8 n = markets[id].outcomeCount;
         for (uint8 i = 0; i < n; i++) {
-            if (totalSupply[tokenId(id, i)] != 0) return false;
+            uint256 tid = tokenId(id, i);
+            if (totalSupply[tid] != balanceOf[tid][creator]) return false;
         }
         return true;
     }
