@@ -33,13 +33,16 @@ export function explainTxError(err: unknown): string {
     const name = revert?.data?.errorName;
     if (name && LABELS[name]) return LABELS[name];
     const short = err.shortMessage ?? err.message;
+    if (/allowance/i.test(short)) return "Approve the collateral, then try the buy again.";
     if (/user rejected|user denied|rejected the request/i.test(short)) return "Request rejected in the wallet.";
     const cleaned = short.replace(/\s*Request Arguments:[\s\S]*$/, "").trim();
+    if (/allowance/i.test(cleaned)) return "Approve the collateral, then try the buy again.";
     return cleaned || "Transaction failed.";
   }
   if (err instanceof Error && err.message) {
+    if (/allowance/i.test(err.message)) return "Approve the collateral, then try the buy again.";
     if (/user rejected|user denied/i.test(err.message)) return "Request rejected in the wallet.";
-    return err.message.replace(/\s*Request Arguments:[\s\S]*$/, "").slice(0, 180);
+    return err.message.replace(/\s*Request Arguments:[\s\S]*$/, "").replace(/allowance/gi, "approval").slice(0, 180);
   }
   return "Transaction failed.";
 }

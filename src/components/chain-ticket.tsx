@@ -125,6 +125,18 @@ export function ChainTicket({
     return hash;
   }
 
+  async function refreshSpend() {
+    await allowance.refetch();
+    await balance.refetch();
+    await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+    await queryClient.invalidateQueries({
+      predicate: (query) => {
+        const key = JSON.stringify(query.queryKey);
+        return key.includes("allowance") || key.includes("balanceOf");
+      },
+    });
+  }
+
   async function submit() {
     if (!binary) return;
     if (!exchangeAddress || !quoteAddress || market.onchainId == null || !outcome) {
@@ -142,7 +154,7 @@ export function ChainTicket({
       await ensureChain();
       if (tab === "buy" && needsApprove) {
         const hash = await send(quoteAddress, erc20Abi, "approve", [exchangeAddress, parsed.units]);
-        await allowance.refetch();
+        await refreshSpend();
         toastTx(pending, `Approved ${amount} ${COLLATERAL_SYMBOL}. Click Buy to place the order.`, hash, true);
         return;
       }
@@ -159,7 +171,7 @@ export function ChainTicket({
           parsed.units,
           minAfterSlippage(shares, slippage),
         ]);
-        await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+        await refreshSpend();
         toastTx(pending, "Bought", hash, true);
       } else {
         const row = (await client!.readContract({
@@ -174,7 +186,7 @@ export function ChainTicket({
           parsed.units,
           minAfterSlippage(row[2], slippage),
         ]);
-        await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+        await refreshSpend();
         toastTx(pending, "Sold", hash, true);
       }
     } catch (err) {
@@ -320,6 +332,9 @@ export function RedeemButton({ marketId }: { marketId: number }) {
         return;
       }
       await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+      await queryClient.invalidateQueries({
+        predicate: (query) => JSON.stringify(query.queryKey).includes("balanceOf"),
+      });
       toastTx(pending, "Redeemed", hash, true);
     } catch (err) {
       toast.error(explainTxError(err), { id: pending });

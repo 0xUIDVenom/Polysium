@@ -7,6 +7,7 @@ import { AssetIcon } from "@/components/asset-icon";
 import { PriceChart } from "@/components/price-chart";
 import { useCatalog } from "@/lib/catalog";
 import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
+import { categoryOpen, isHypeMarket } from "@/config/tiers";
 
 const savedKey = "polysium-saved";
 
@@ -105,24 +106,29 @@ export function DenseCard({ market }: { market: Market }) {
 
 export function HomeBoard() {
   const catalog = useCatalog();
+  const markets = catalog.markets.filter((market) => {
+    if (isHypeMarket(market)) return categoryOpen("hype");
+    if (market.category === "crypto" || market.category === "sports") return categoryOpen(market.category);
+    return false;
+  });
   const [topic, setTopic] = useState("all");
   const [feature, setFeature] = useState(0);
   const [query, setQuery] = useState("");
-  const featuredPool = catalog.markets.filter((market) => market.layout === "sports" || market.layout === "multi" || market.id.startsWith("btc")).slice(0, 5);
+  const featuredPool = markets.filter((market) => market.layout === "sports" || market.layout === "multi" || market.id.startsWith("btc")).slice(0, 5);
   const featured = featuredPool[feature % Math.max(1, featuredPool.length)];
-  const chips = ["all", ...Array.from(new Set(catalog.markets.map((market) => market.category)))];
-  const grid = catalog.markets.filter((market) => {
+  const chips = ["all", ...Array.from(new Set(markets.map((market) => market.category)))];
+  const grid = markets.filter((market) => {
     if (topic !== "all" && market.category !== topic) return false;
     if (!query.trim()) return true;
     return market.title.toLowerCase().includes(query.trim().toLowerCase());
   });
-  const news = [...catalog.markets].sort((a, b) => b.volume - a.volume).slice(0, 4);
+  const news = [...markets].sort((a, b) => b.volume - a.volume).slice(0, 4);
   const topics = chips.filter((chip) => chip !== "all").slice(0, 5).map((slug) => ({
     slug,
-    volume: catalog.markets.filter((market) => market.category === slug).reduce((sum, market) => sum + market.volume, 0),
+    volume: markets.filter((market) => market.category === slug).reduce((sum, market) => sum + market.volume, 0),
   }));
 
-  if (catalog.status === "unconfigured" || (catalog.status === "ready" && catalog.markets.length === 0)) {
+  if (catalog.status === "unconfigured" || (catalog.status === "ready" && markets.length === 0)) {
     return (
       <div className="rounded-xl border border-line px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold">Launching soon</h1>

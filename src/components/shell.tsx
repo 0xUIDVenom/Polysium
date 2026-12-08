@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronDown, CircleHelp, Menu, Search, X } from "lucide-react";
-import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
+import { ChevronDown, CircleHelp, Lock, Menu, Search, X } from "lucide-react";
+import { formatUnits } from "viem";
+import { erc20Abi } from "viem";
+import { useAccount, useConnect, useConnectors, useDisconnect, useReadContract, useSwitchChain } from "wagmi";
 import { CATEGORIES, categoryLabel } from "@/lib/markets";
-import { activeChain, COLLATERAL_SYMBOL, mainnetBeta } from "@/lib/chains";
+import { activeChain, COLLATERAL_SYMBOL, mainnetBeta, quoteAddress } from "@/lib/chains";
 import { CatalogProvider, useCatalog } from "@/lib/catalog";
 import { useConnectDialog } from "@/lib/connect";
 import { namedWallets } from "@/lib/wagmi";
@@ -13,6 +15,8 @@ import { NotificationBell } from "@/components/social/ui";
 import { captureReferral } from "@/lib/social/referral";
 import { privyEnabled } from "@/lib/privy";
 import { CategoryIcon } from "@/components/asset-icon";
+import { TierBar } from "@/components/tier-bar";
+import { tierForSlug } from "@/config/tiers";
 
 const primaryLinks = [
   { to: "/" as const, label: "Trending" },
@@ -109,6 +113,7 @@ function Frame({ children }: { children: ReactNode }) {
             {q && hits.length > 0 ? <Hits hits={hits} onPick={() => setQ("")} /> : null}
           </div>
           <div className="ml-auto flex items-center gap-2 md:ml-3">
+            <CollateralBalance />
             <NotificationBell />
             {wrongNetwork ? (
               <button
@@ -177,19 +182,26 @@ function Frame({ children }: { children: ReactNode }) {
             <Link to="/c/$slug" params={{ slug: "live" }} className="shrink-0 px-2 py-2 text-sm text-muted">Breaking</Link>
             <Link to="/c/$slug" params={{ slug: "trending" }} className="shrink-0 px-2 py-2 text-sm text-muted">New</Link>
             <span className="mx-2 h-4 w-px shrink-0 bg-line" />
-            {navCategories.map((c) => (
-              <Link
-                key={c.slug}
-                to="/c/$slug"
-                params={{ slug: c.slug }}
-                className={`inline-flex shrink-0 items-center gap-1.5 px-2 py-2 text-sm whitespace-nowrap ${
-                  path === `/c/${c.slug}` ? "font-semibold text-fg" : "text-muted hover:text-fg"
-                }`}
-              >
-                <CategoryIcon slug={c.slug} />
-                {c.label}
-              </Link>
-            ))}
+            <Link to="/c/$slug" params={{ slug: "hype" }} className={`inline-flex min-h-11 shrink-0 items-center px-2 text-sm ${path === "/c/hype" ? "font-semibold text-fg" : "text-muted"}`}>HYPE</Link>
+            {navCategories.map((c) => {
+              const tier = tierForSlug(c.slug);
+              const locked = tier ? !tier.live : true;
+              return (
+                <Link
+                  key={c.slug}
+                  to="/c/$slug"
+                  params={{ slug: c.slug }}
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 px-2 text-sm whitespace-nowrap ${
+                    locked ? "text-faint" : path === `/c/${c.slug}` ? "font-semibold text-fg" : "text-muted hover:text-fg"
+                  }`}
+                >
+                  {locked ? <Lock className="size-3.5" aria-hidden /> : <CategoryIcon slug={c.slug} />}
+                  {c.label}
+                  {tier && !tier.live ? <span className="rounded-full border border-line px-1.5 py-0.5 text-[10px]">Tier {tier.id}</span> : null}
+                  {!tier ? <span className="rounded-full border border-line px-1.5 py-0.5 text-[10px]">Later</span> : null}
+                </Link>
+              );
+            })}
             <div className="relative shrink-0">
               <button
                 className="inline-flex items-center gap-1 px-2 py-2 text-sm text-muted"
@@ -266,6 +278,7 @@ function Frame({ children }: { children: ReactNode }) {
             ))}
           </div>
         ) : null}
+        <TierBar />
       </header>
       <main className="mx-auto min-w-0 max-w-7xl px-4 py-4 pb-20">{children}</main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Mobile">
@@ -321,6 +334,24 @@ function Hits({
         </li>
       ))}
     </ul>
+  );
+}
+
+function CollateralBalance() {
+  const { address, isConnected } = useAccount();
+  const balance = useReadContract({
+    address: quoteAddress || undefined,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    query: { enabled: Boolean(isConnected && address && quoteAddress) },
+  });
+  if (!isConnected || !quoteAddress || balance.data == null) return null;
+  const amount = Number(formatUnits(balance.data, 6));
+  return (
+    <span className="hidden tabular-nums text-xs text-muted sm:inline">
+      {amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {COLLATERAL_SYMBOL}
+    </span>
   );
 }
 
