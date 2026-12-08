@@ -25,7 +25,8 @@ contract PolysiumExchange {
     uint8 public constant STATUS_SETTLED = 1;
     uint8 public constant STATUS_VOIDED = 2;
 
-    uint16 public constant MAX_FEE_BPS = 500;
+    /// @notice Launch fee is zero. A later redeploy can raise this.
+    uint16 public constant MAX_FEE_BPS = 0;
     uint256 public constant MIN_RESERVE = 1e6;
     uint256 public constant MIN_SEED = 100e6;
     uint8 public constant MAX_OUTCOMES = 8;
@@ -71,6 +72,7 @@ contract PolysiumExchange {
 
     IQuote public immutable quote;
     address public owner;
+    address public pendingOwner;
     address public feeRecipient;
     bool public paused;
     /// @notice Sum of collateral locked across every market. Admin caps this.
@@ -117,6 +119,11 @@ contract PolysiumExchange {
         uint256 priceWad
     );
     event Settled(uint256 indexed marketId, uint8 winner, uint32 settleFraction, bool voided);
+    event MarketClosed(uint256 indexed marketId, uint64 endTime);
+    event ResolverSet(uint256 indexed marketId, address indexed oldResolver, address indexed newResolver);
+    event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+    event Paused(bool paused);
     event Redeemed(uint256 indexed marketId, address indexed trader, uint256 gross, uint256 net);
     event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 amount);
     event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
@@ -136,6 +143,7 @@ contract PolysiumExchange {
     error ZeroAddress();
     error Reentrancy();
     error CapExceeded();
+    error Closed();
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -158,7 +166,15 @@ contract PolysiumExchange {
 
     function transferOwnership(address next) external onlyOwner {
         if (next == address(0)) revert ZeroAddress();
-        owner = next;
+        pendingOwner = next;
+        emit OwnershipTransferStarted(owner, next);
+    }
+
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert NotOwner();
+        emit OwnershipTransferred(owner, msg.sender);
+        owner = msg.sender;
+        pendingOwner = address(0);
     }
 
     function setFeeRecipient(address next) external onlyOwner {
@@ -168,6 +184,7 @@ contract PolysiumExchange {
 
     function setPaused(bool next) external onlyOwner {
         paused = next;
+        emit Paused(next);
     }
 
     function setGlobalCap(uint256 next) external onlyOwner {
@@ -185,23 +202,27 @@ contract PolysiumExchange {
         marketCap[id] = next;
     }
 
-    /// @notice Fee on sells and redeems, in bps. Default at creation is whatever the admin passes, normally 0.
-    function setMarketFee(uint256 id, uint16 nextFeeBps) external onlyOwner {
-        if (markets[id].outcomeCount == 0) revert BadStatus();
-        if (nextFeeBps > MAX_FEE_BPS) revert FeeTooHigh();
-        markets[id].feeBps = nextFeeBps;
-    }
-
     function setResolutionSource(uint256 id, string calldata url) external onlyOwner {
         if (markets[id].outcomeCount == 0) revert BadStatus();
         resolutionSources[id] = url;
     }
 
-    function setResolver(uint256 id, address next) external {
+    function setResolver(uint256 id, address next) external onlyOwner {
         Market storage m = markets[id];
-        if (msg.sender != m.resolver && msg.sender != owner) revert NotResolver();
+        if (m.outcomeCount == 0) revert BadStatus();
         if (next == address(0)) revert ZeroAddress();
+        address old = m.resolver;
         m.resolver = next;
+        emit ResolverSet(id, old, next);
+    }
+
+    /// @notice Stop trading now. Merge and redeem stay open. Resolver can then settle or void.
+    function closeMarket(uint256 id) external onlyOwner {
+        Market storage m = markets[id];
+        if (m.outcomeCount == 0 || m.status != STATUS_OPEN) revert BadStatus();
+        if (block.timestamp >= m.endTime) revert Closed();
+        m.endTime = uint64(block.timestamp);
+        emit MarketClosed(id, m.endTime);
     }
 
     function tokenId(uint256 marketId, uint8 outcome) public pure returns (uint256) {
@@ -356,7 +377,7 @@ contract PolysiumExchange {
 
     function buy(uint256 id, uint8 outcome, uint256 investment, uint256 minShares) external nonReentrant {
         Market storage m = markets[id];
-        _requireOpen(m);
+        _requireBuyOrSplit(m);
         uint256 shares = quoteBuy(id, outcome, investment);
         if (shares < minShares) revert Slippage();
         uint256 next = reserves[id][outcome] + investment - shares;
@@ -380,7 +401,7 @@ contract PolysiumExchange {
 
     function sell(uint256 id, uint8 outcome, uint256 shares, uint256 minNet) external nonReentrant {
         Market storage m = markets[id];
-        _requireOpen(m);
+        _requireSell(m);
         (uint256 proceeds, uint256 fee, uint256 net) = quoteSell(id, outcome, shares);
         if (net < minNet) revert Slippage();
         if (proceeds == 0) revert Depth();
@@ -405,7 +426,7 @@ contract PolysiumExchange {
     /// @notice Lock `amount` quote and receive one share of every outcome.
     function split(uint256 id, uint256 amount) external nonReentrant {
         Market storage m = markets[id];
-        _requireOpen(m);
+        _requireBuyOrSplit(m);
         require(amount > 0, "amount");
         _enforceCap(id, amount);
         _enforceWallet(id, msg.sender, amount);
@@ -422,7 +443,7 @@ contract PolysiumExchange {
     /// @notice Return one share of every outcome and unlock `amount` quote. No fee.
     function merge(uint256 id, uint256 amount) external nonReentrant {
         Market storage m = markets[id];
-        _requireOpen(m);
+        _requireMerge(m);
         require(amount > 0, "amount");
         uint8 n = m.outcomeCount;
         for (uint8 i = 0; i < n; i++) {
@@ -432,22 +453,6 @@ contract PolysiumExchange {
         totalTvl -= amount;
         _releaseCost(id, msg.sender, amount);
         _push(msg.sender, amount);
-    }
-
-    function removeLiquidity(uint256 id, uint256 lpAmount) external nonReentrant {
-        Market storage m = markets[id];
-        _requireOpen(m);
-        uint256 supply = m.lpSupply;
-        require(lpAmount > 0 && lpBalance[id][msg.sender] >= lpAmount && supply >= lpAmount, "lp");
-        uint8 n = m.outcomeCount;
-        for (uint8 i = 0; i < n; i++) {
-            uint256 out = MulDiv.mulDiv(reserves[id][i], lpAmount, supply);
-            reserves[id][i] -= out;
-            if (reserves[id][i] < MIN_RESERVE && m.lpSupply != lpAmount) revert Depth();
-            _mint(msg.sender, tokenId(id, i), out);
-        }
-        lpBalance[id][msg.sender] -= lpAmount;
-        m.lpSupply = supply - lpAmount;
     }
 
     function settle(uint256 id, uint8 winner) external {
@@ -479,10 +484,13 @@ contract PolysiumExchange {
         emit Settled(id, m.winner, fraction, false);
     }
 
+    /// @notice Resolver only. Before endTime, only if nobody but the seed holds shares.
     function voidMarket(uint256 id) external {
         Market storage m = markets[id];
-        if (msg.sender != m.resolver && msg.sender != owner) revert NotResolver();
+        if (m.outcomeCount == 0) revert BadStatus();
+        if (msg.sender != m.resolver) revert NotResolver();
         if (m.status != STATUS_OPEN) revert BadStatus();
+        if (block.timestamp < m.endTime && !_seedOnly(id)) revert BadStatus();
         m.status = STATUS_VOIDED;
         m.settledAt = uint64(block.timestamp);
         _snapshot(id);
@@ -527,7 +535,7 @@ contract PolysiumExchange {
     }
 
     function _payout(Market storage m, uint256 id, uint256 gross) internal returns (uint256 net) {
-        uint256 fee = MulDiv.mulDiv(gross, m.feeBps, 10_000);
+        uint256 fee = m.status == STATUS_VOIDED ? 0 : MulDiv.mulDiv(gross, m.feeBps, 10_000);
         net = gross - fee;
         m.collateral -= gross;
         totalTvl -= gross;
@@ -603,8 +611,30 @@ contract PolysiumExchange {
         walletCost[id][user] = cur > sub ? cur - sub : 0;
     }
 
-    function _requireOpen(Market storage m) internal view {
+    function _seedOnly(uint256 id) internal view returns (bool) {
+        if (volume[id] != 0) return false;
+        uint8 n = markets[id].outcomeCount;
+        for (uint8 i = 0; i < n; i++) {
+            if (totalSupply[tokenId(id, i)] != 0) return false;
+        }
+        return true;
+    }
+
+    /// @notice Buy and split: paused, open, and strictly before endTime.
+    function _requireBuyOrSplit(Market storage m) internal view {
         if (paused) revert PausedMarket();
+        if (m.status != STATUS_OPEN || m.outcomeCount == 0) revert BadStatus();
+        if (block.timestamp >= m.endTime) revert Closed();
+    }
+
+    /// @notice Sell is trading: blocked at endTime, still allowed while paused.
+    function _requireSell(Market storage m) internal view {
+        if (m.status != STATUS_OPEN || m.outcomeCount == 0) revert BadStatus();
+        if (block.timestamp >= m.endTime) revert Closed();
+    }
+
+    /// @notice Merge stays open through pause and after endTime, until settle or void.
+    function _requireMerge(Market storage m) internal view {
         if (m.status != STATUS_OPEN || m.outcomeCount == 0) revert BadStatus();
     }
 

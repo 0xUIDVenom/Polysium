@@ -64,13 +64,13 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_seedPricesAreEvenAndSumToOne() public {
-        uint256 id = _create(2, false, 100, 0);
+        uint256 id = _create(2, false, 0, 0);
         assertEq(ex.priceWad(id, 0), ex.priceWad(id, 1));
         uint256 sum = _sumPrices(id);
         assertLe(sum, 1e18);
         assertGe(sum, 1e18 - 4);
 
-        uint256 multi = _create(4, false, 100, 0);
+        uint256 multi = _create(4, false, 0, 0);
         sum = _sumPrices(multi);
         assertLe(sum, 1e18);
         assertGe(sum, 1e18 - 8);
@@ -78,7 +78,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_buyMovesPriceAndChargesNoFee() public {
-        uint256 id = _create(2, false, 100, 0);
+        uint256 id = _create(2, false, 0, 0);
         uint256 before = ex.priceWad(id, 0);
         uint256 sinkBefore = quote.balanceOf(feeSink);
         vm.prank(alice);
@@ -94,7 +94,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_sellChargesFeeAndRoundTripLosesOnlyFeeAndSlippage() public {
-        uint256 id = _create(2, false, 100, 5_000);
+        uint256 id = _create(2, false, 0, 5_000);
         uint256 spent = 1_000 * UNIT;
         vm.prank(alice);
         ex.buy(id, 0, spent, 0);
@@ -109,15 +109,13 @@ contract PolysiumExchangeTest is Test {
         uint256 received = quote.balanceOf(alice) - cashBefore;
         assertLt(received, spent);
         assertGt(received, spent - 80 * UNIT);
-        uint256 feePaid = quote.balanceOf(feeSink) - sinkBefore;
-        uint256 creatorPaid = quote.balanceOf(address(this)) - creatorBefore;
-        assertGt(feePaid + creatorPaid, 0);
-        assertApproxEqAbs(feePaid, creatorPaid, 1);
+        assertEq(quote.balanceOf(feeSink), sinkBefore);
+        assertEq(quote.balanceOf(address(this)), creatorBefore);
         assertEq(ex.balanceOf(ex.tokenId(id, 0), alice), 0);
     }
 
     function test_splitAndMergeAreExact() public {
-        uint256 id = _create(3, false, 100, 0);
+        uint256 id = _create(3, false, 0, 0);
         uint256 before = quote.balanceOf(alice);
         vm.startPrank(alice);
         ex.split(id, 250 * UNIT);
@@ -131,7 +129,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_questionSettlementPaysWinnerOnlyAndStaysSolvent() public {
-        uint256 id = _create(3, false, 100, 0);
+        uint256 id = _create(3, false, 0, 0);
         vm.prank(alice);
         ex.buy(id, 0, 2_000 * UNIT, 0);
         vm.prank(bob);
@@ -153,12 +151,12 @@ contract PolysiumExchangeTest is Test {
         uint256 aliceNet = quote.balanceOf(alice) - aliceBefore;
         assertGt(aliceNet, 0);
         assertEq(quote.balanceOf(bob), bobBefore);
-        assertLt(aliceNet, aliceShares);
+        assertLe(aliceNet, aliceShares);
 
         uint256 lp = ex.lpBalance(id, address(this));
         ex.redeemLiquidity(id, lp);
         assertLt(quote.balanceOf(address(ex)), 1_000);
-        assertGt(quote.balanceOf(feeSink), 0);
+        assertEq(quote.balanceOf(feeSink), 0);
     }
 
     function test_scalarPaysFractionAndComplement() public {
@@ -181,6 +179,7 @@ contract PolysiumExchangeTest is Test {
         vm.prank(alice);
         ex.split(id, 800 * UNIT);
         uint256 before = quote.balanceOf(alice);
+        vm.warp(block.timestamp + 8 days);
         ex.voidMarket(id);
         vm.prank(alice);
         ex.redeem(id);
@@ -188,7 +187,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_onlyResolverSettlesAndNotBeforeEnd() public {
-        uint256 id = _create(2, false, 100, 0);
+        uint256 id = _create(2, false, 0, 0);
         vm.prank(alice);
         vm.expectRevert(PolysiumExchange.NotResolver.selector);
         ex.settle(id, 0);
@@ -203,7 +202,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_slippageAndPause() public {
-        uint256 id = _create(2, false, 100, 0);
+        uint256 id = _create(2, false, 0, 0);
         vm.expectRevert(PolysiumExchange.Slippage.selector);
         ex.buy(id, 0, 100 * UNIT, type(uint256).max);
         ex.setPaused(true);
@@ -212,7 +211,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_outcomeTransfer() public {
-        uint256 id = _create(2, false, 100, 0);
+        uint256 id = _create(2, false, 0, 0);
         vm.prank(alice);
         ex.buy(id, 0, 100 * UNIT, 0);
         uint256 tid = ex.tokenId(id, 0);
@@ -224,7 +223,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_quoteMatchesTradeAndReservesStayDeep() public {
-        uint256 id = _create(4, false, 100, 0);
+        uint256 id = _create(4, false, 0, 0);
         uint256 investment = 750 * UNIT;
         uint256 quoted = ex.quoteBuy(id, 2, investment);
         vm.prank(bob);
@@ -240,6 +239,7 @@ contract PolysiumExchangeTest is Test {
     }
 
     function test_dripCooldown() public {
+        vm.warp(1 days);
         uint256 before = quote.balanceOf(alice);
         vm.prank(alice);
         quote.drip();
@@ -277,5 +277,113 @@ contract PolysiumExchangeTest is Test {
         vm.prank(alice);
         vm.expectRevert(PolysiumExchange.NotOwner.selector);
         ex.createMarket("x", "y", "crypto", "t", _names(2), false, uint64(block.timestamp + 3 days), alice, 0, 0, 1000 * UNIT, 10_000 * UNIT, "https://example.test");
+    }
+
+    function test_tradeStopsAtEndTime_mergeAndRedeemStay() public {
+        uint256 start = block.timestamp;
+        uint256 id = _create(2, false, 0, 0);
+        uint256 end = start + 7 days;
+        vm.warp(end - 1);
+        vm.prank(alice);
+        ex.buy(id, 0, 100 * UNIT, 0);
+        vm.prank(alice);
+        ex.split(id, 50 * UNIT);
+        vm.warp(end);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.Closed.selector);
+        ex.buy(id, 0, 10 * UNIT, 0);
+        uint256 yesShares = ex.balanceOf(ex.tokenId(id, 0), alice);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.Closed.selector);
+        ex.sell(id, 0, yesShares, 0);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.Closed.selector);
+        ex.split(id, 10 * UNIT);
+        vm.prank(alice);
+        ex.merge(id, 50 * UNIT);
+        ex.settle(id, 0);
+        vm.prank(alice);
+        ex.redeem(id);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.NothingToRedeem.selector);
+        ex.redeem(id);
+    }
+
+    function test_settleAndVoidAreExclusive() public {
+        uint256 id = _create(2, false, 0, 0);
+        vm.warp(block.timestamp + 8 days);
+        ex.settle(id, 1);
+        vm.expectRevert(PolysiumExchange.BadStatus.selector);
+        ex.settle(id, 0);
+        vm.expectRevert(PolysiumExchange.BadStatus.selector);
+        ex.voidMarket(id);
+
+        uint256 id2 = _create(2, false, 0, 0);
+        vm.warp(block.timestamp + 8 days);
+        ex.voidMarket(id2);
+        vm.expectRevert(PolysiumExchange.BadStatus.selector);
+        ex.settle(id2, 0);
+    }
+
+    function test_voidBeforeCloseOnlyIfSeedOnly_andOwnerCannotVoid() public {
+        uint256 id = _create(2, false, 0, 0);
+        address resolver = makeAddr("resolver");
+        ex.setResolver(id, resolver);
+        vm.prank(alice);
+        ex.buy(id, 0, 20 * UNIT, 0);
+        vm.expectRevert(PolysiumExchange.NotResolver.selector);
+        ex.voidMarket(id);
+        vm.prank(resolver);
+        vm.expectRevert(PolysiumExchange.BadStatus.selector);
+        ex.voidMarket(id);
+        vm.warp(block.timestamp + 8 days);
+        vm.prank(resolver);
+        ex.voidMarket(id);
+        uint256 shares = ex.balanceOf(ex.tokenId(id, 0), alice);
+        uint256 before = quote.balanceOf(alice);
+        uint256 sink = quote.balanceOf(feeSink);
+        vm.prank(alice);
+        ex.redeem(id);
+        assertEq(quote.balanceOf(alice) - before, shares / 2);
+        assertEq(quote.balanceOf(feeSink), sink);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.NothingToRedeem.selector);
+        ex.redeem(id);
+    }
+
+    function test_redeemOnOpenReverts_andPauseAllowsMergeAndSell() public {
+        uint256 id = _create(2, false, 0, 0);
+        vm.expectRevert(PolysiumExchange.BadStatus.selector);
+        ex.redeem(id);
+        vm.prank(alice);
+        ex.split(id, 100 * UNIT);
+        vm.prank(alice);
+        ex.buy(id, 1, 30 * UNIT, 0);
+        ex.setPaused(true);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.PausedMarket.selector);
+        ex.buy(id, 0, 10 * UNIT, 0);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.PausedMarket.selector);
+        ex.split(id, 10 * UNIT);
+        vm.prank(alice);
+        ex.merge(id, 100 * UNIT);
+        uint256 noShares = ex.balanceOf(ex.tokenId(id, 1), alice);
+        vm.prank(alice);
+        ex.sell(id, 1, noShares, 0);
+    }
+
+    function test_closeMarketThenSettle() public {
+        uint256 id = _create(2, false, 0, 0);
+        ex.closeMarket(id);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.Closed.selector);
+        ex.buy(id, 0, 10 * UNIT, 0);
+        ex.settle(id, 0);
+    }
+
+    function test_nonzeroFeeRejected() public {
+        vm.expectRevert(PolysiumExchange.FeeTooHigh.selector);
+        _create(2, false, 1, 0);
     }
 }

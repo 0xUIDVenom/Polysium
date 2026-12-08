@@ -7,8 +7,9 @@ Hyperliquid HIP-4 prices Yes and No on a merged order book inside HyperCore. Tha
 - Locking 1 collateral unit mints one share of every outcome (a complete set).
 - Spot price of outcome i is `(1 / reserve_i) / sum(1 / reserve_j)`. Prices sit in (0, 1) and sum to 1.
 - A question pays 1 collateral on exactly one outcome. A scalar binary pays `f` and `1 - f`.
-- Buys pay no fee. Sells and redeems pay `feeBps`, which defaults to 0 and is capped at 500. The owner can change it with `setMarketFee`.
-- The owner can pause trading. Redeem stays open while paused.
+- Fees are locked at 0 for this launch (`MAX_FEE_BPS = 0`). Void redeems never charge a fee.
+- Buy and split stop while paused and at `endTime`. Sell stops at `endTime` but still works while paused. Merge and redeem stay open through pause and after `endTime`. There is no `removeLiquidity`; the seed LP redeems after settle or void.
+- `closeMarket` (owner) sets `endTime` to now. `voidMarket` is resolver-only. Before `endTime` it is allowed only when nobody but the seed holds shares.
 - Caps: `globalCap` on total collateral, `marketCap` per market, `walletCap` per wallet per market. The testnet script sets 50,000 / 5,000 / 1,000.
 - Only the owner creates markets. The resolver address (a wallet or a Safe) calls `settle` or `voidMarket`. Each market stores a resolution source URL.
 

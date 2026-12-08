@@ -41,19 +41,21 @@ Faucet for gas: https://testnet.elysium.kinetiq.xyz/faucet (requires a small rea
 
 Do not run this from CI. Collateral is not hardcoded. USDC on Elysium is the candidate; confirm the address before broadcasting.
 
+The owner signs with a ledger or a keystore. The script does not read a private key.
+
 ```bash
-export PRIVATE_KEY=0x...
 export CONFIRM_MAINNET=polysium-mainnet-99901
-export QUOTE_TOKEN=0x...          # confirmed 6-decimal stable
+export QUOTE_TOKEN=0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65   # candidate USDC, confirm first
 export FEE_RECIPIENT=0x...
-export RESOLVER=0x...             # Safe
-export GLOBAL_CAP=50000000000     # 50,000 tokens at 6 decimals
+export RESOLVER=0x...             # Safe. Pass this same address as resolver on createMarket.
+export GLOBAL_CAP=50000000000     # optional, default 50,000. Hard max 100,000.
+export WALLET_CAP=1000000000      # optional, default 1,000 per wallet per market.
 forge script script/DeployMainnet.s.sol:DeployMainnet \
   --rpc-url https://rpc.elysium.kinetiq.xyz \
-  --broadcast
+  --ledger --broadcast
 ```
 
-Then set per-market caps (5,000) and the wallet cap (1,000) with `setMarketCap` / `setWalletCap`, and create markets with fee `0`.
+Runbook: the signer deploys and sets caps, then creates markets with `resolver = RESOLVER`. If `RESOLVER` is not the signer, the script calls `transferOwnership(RESOLVER)`. The Safe must call `acceptOwnership` before it can pause, change caps, or create markets. Fees are locked at 0 (`MAX_FEE_BPS = 0`). Per-market cap on each `createMarket` is 5,000 collateral units.
 
 ## Vercel
 
