@@ -6,6 +6,7 @@ import { Shell } from "@/components/shell";
 import { useCatalog } from "@/lib/catalog";
 import { COLLATERAL_SYMBOL, quoteAddress } from "@/lib/chains";
 import { money } from "@/lib/markets";
+import { RedeemButton } from "@/components/chain-ticket";
 
 export const Route = createFileRoute("/portfolio")({
   head: () => ({
@@ -68,7 +69,16 @@ function Book() {
         <ul className="mt-8 divide-y divide-line overflow-hidden rounded-xl border border-line">
           {rows.map(({ market, outcome }) => {
             const shares = Number(formatUnits(outcome.shares ?? 0n, 6));
-            const value = shares * (outcome.price / 100);
+            const index = market.outcomes.findIndex((item) => item.id === outcome.id);
+            const won = Boolean(market.settled && index === market.winner);
+            const lost = Boolean(market.settled && index !== market.winner);
+            const value = market.voided
+              ? shares / market.outcomes.length
+              : market.settled
+                ? won
+                  ? shares
+                  : 0
+                : shares * (outcome.price / 100);
             return (
               <li key={outcome.id} className="flex flex-wrap items-center gap-3 bg-surface px-4 py-4">
                 <div className="min-w-48 flex-1">
@@ -80,9 +90,10 @@ function Book() {
                   </p>
                 </div>
                 <p className="font-semibold tabular-nums">{money(value, 2)}</p>
-                {market.settled ? (
-                  <span className="rounded-md bg-yes px-2 py-1 text-xs font-semibold text-yes-fg">Won</span>
-                ) : null}
+                {won ? <span className="rounded-md bg-yes px-2 py-1 text-xs font-semibold text-yes-fg">Won</span> : null}
+                {lost ? <span className="rounded-md bg-no px-2 py-1 text-xs font-semibold text-no-fg">Lost</span> : null}
+                {market.voided ? <span className="rounded-md bg-surface-2 px-2 py-1 text-xs font-semibold">Void</span> : null}
+                {(market.settled || market.voided) && market.onchainId != null ? <RedeemButton marketId={market.onchainId} /> : null}
               </li>
             );
           })}

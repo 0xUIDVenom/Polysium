@@ -236,10 +236,11 @@ contract PolysiumExchange {
         emit ResolverSet(id, old, next);
     }
 
-    /// @notice Stop trading now. Merge and redeem stay open. Resolver can then settle or void.
-    function closeMarket(uint256 id) external onlyOwner {
+    /// @notice Stop trading now. The owner or that market's resolver may call it. Merge and redeem stay open.
+    function closeMarket(uint256 id) external {
         Market storage m = markets[id];
         if (m.outcomeCount == 0 || m.status != STATUS_OPEN) revert BadStatus();
+        if (msg.sender != owner && msg.sender != m.resolver) revert NotResolver();
         if (block.timestamp >= m.endTime) revert Closed();
         m.endTime = uint64(block.timestamp);
         emit MarketClosed(id, m.endTime);

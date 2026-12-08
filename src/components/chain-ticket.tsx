@@ -1,13 +1,25 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { erc20Abi, formatUnits, parseUnits } from "viem";
-import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { erc20Abi, formatUnits } from "viem";
+import { useAccount, usePublicClient, useReadContract, useSwitchChain, useWriteContract } from "wagmi";
 import type { Market } from "@/lib/markets";
-import { elysiumTestnet, exchangeAddress, quoteAddress } from "@/lib/chains";
+import { activeChain, COLLATERAL_SYMBOL, exchangeAddress, quoteAddress } from "@/lib/chains";
 import { exchangeAbi } from "@/lib/exchange-abi";
+import { useConnectDialog } from "@/lib/connect";
+import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
 
 const chips = [1, 5, 10, 100];
+
+function toastTx(id: string | number, title: string, hash: `0x${string}`, ok: boolean) {
+  const url = txUrl(hash);
+  const payload = {
+    id,
+    action: { label: "View", onClick: () => window.open(url, "_blank", "noopener") },
+  };
+  if (ok) toast.success(title, payload);
+  else toast.error(title, payload);
+}
 
 export function ChainTicket({
   market,
@@ -21,107 +33,191 @@ export function ChainTicket({
   const { address, chainId, isConnected } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
-  const client = usePublicClient({ chainId: elysiumTestnet.id });
+  const client = usePublicClient({ chainId: activeChain.id });
+  const setConnectOpen = useConnectDialog((s) => s.setOpen);
   const queryClient = useQueryClient();
   const [amount, setAmount] = useState("10");
   const [tab, setTab] = useState<"buy" | "sell">("buy");
   const [busy, setBusy] = useState(false);
+  const binary = market.outcomes.length === 2;
   const outcome = market.outcomes.find((o) => o.id === outcomeId) ?? market.outcomes[0];
   const index = Math.max(0, market.outcomes.findIndex((o) => o.id === outcome?.id));
+  const parsed = parseTradeAmount(amount);
+  const units = parsed.ok ? parsed.units : undefined;
+  const closed = Boolean(market.settled || market.voided);
+
+  const balance = useReadContract({
+    address: quoteAddress || undefined,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: address ? [address] : undefined,
+    query: { enabled: Boolean(address && quoteAddress) },
+  });
+  const allowance = useReadContract({
+    address: quoteAddress || undefined,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: address && exchangeAddress ? [address, exchangeAddress] : undefined,
+    query: { enabled: Boolean(address && quoteAddress && exchangeAddress) },
+  });
+  const quoted = useReadContract({
+    address: exchangeAddress || undefined,
+    abi: exchangeAbi,
+    functionName: tab === "buy" ? "quoteBuy" : "quoteSell",
+    args: units != null && market.onchainId != null ? [BigInt(market.onchainId), index, units] : undefined,
+    query: { enabled: Boolean(units != null && exchangeAddress && market.onchainId != null && !closed) },
+  });
+
+  const held = outcome?.shares ?? 0n;
+  const needsApprove = tab === "buy" && units != null && (allowance.data == null || allowance.data < units);
+  const overBalance = tab === "buy" && units != null && balance.data != null && units > balance.data;
+  const overShares = tab === "sell" && units != null && units > held;
+  const amountMessage = !parsed.ok
+    ? parsed.message
+    : overBalance
+      ? "Insufficient balance."
+      : overShares
+        ? "Not enough shares."
+        : null;
+
+  let quoteLine = "Enter an amount to see the quote.";
+  if (parsed.ok && quoted.data != null) {
+    if (tab === "buy") {
+      const shares = quoted.data as bigint;
+      const avg = shares === 0n ? 0 : Number(units) / Number(shares);
+      quoteLine = `${formatUnits(shares, 6)} shares · avg ${avg.toFixed(3)} ${COLLATERAL_SYMBOL} · fee 0 · max payout ${formatUnits(shares, 6)}`;
+    } else {
+      const row = quoted.data as readonly [bigint, bigint, bigint];
+      quoteLine = `You receive ${formatUnits(row[2], 6)} ${COLLATERAL_SYMBOL} · fee ${formatUnits(row[1], 6)}`;
+    }
+  }
+
+  async function ensureChain() {
+    if (chainId !== activeChain.id) await switchChainAsync({ chainId: activeChain.id });
+  }
+
+  async function send(
+    addressTo: `0x${string}`,
+    abi: typeof exchangeAbi | typeof erc20Abi,
+    functionName: string,
+    args: readonly unknown[],
+  ) {
+    if (!client) throw new Error("No RPC client.");
+    const simulation = await client.simulateContract({
+      address: addressTo,
+      abi,
+      functionName,
+      args,
+      account: address,
+      chain: activeChain,
+    } as never);
+    const hash = await writeContractAsync(simulation.request);
+    const receipt = await client.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") {
+      const error = new Error("The transaction reverted.");
+      (error as Error & { hash?: string }).hash = hash;
+      throw error;
+    }
+    return hash;
+  }
 
   async function submit() {
+    if (!binary) return;
     if (!exchangeAddress || !quoteAddress || market.onchainId == null || !outcome) {
-      toast.error("Exchange address is not set");
+      toast.error("Exchange address is not set.");
       return;
     }
     if (!isConnected || !address) {
-      toast.error("Connect a wallet");
+      setConnectOpen(true);
       return;
     }
-    if (!client) {
-      toast.error("No RPC client");
-      return;
-    }
+    if (!parsed.ok || overBalance || overShares) return;
     setBusy(true);
-    const pending = toast.loading(tab === "buy" ? "Buying outcome" : "Selling outcome");
+    const pending = toast.loading(needsApprove ? "Approving collateral" : tab === "buy" ? "Buying" : "Selling");
     try {
-      if (chainId !== elysiumTestnet.id) {
-        await switchChainAsync({ chainId: elysiumTestnet.id });
+      await ensureChain();
+      if (tab === "buy" && needsApprove) {
+        const hash = await send(quoteAddress, erc20Abi, "approve", [exchangeAddress, parsed.units]);
+        await allowance.refetch();
+        toastTx(pending, `Approved ${amount} ${COLLATERAL_SYMBOL}. Click Buy to place the order.`, hash, true);
+        return;
       }
-      const units = parseUnits(amount || "0", 6);
-      if (units <= 0n) throw new Error("Enter an amount");
       if (tab === "buy") {
-        const allowance = await client.readContract({
-          address: quoteAddress,
-          abi: erc20Abi,
-          functionName: "allowance",
-          args: [address, exchangeAddress],
-        });
-        if (allowance < units) {
-          const approveHash = await writeContractAsync({
-            address: quoteAddress,
-            abi: erc20Abi,
-            functionName: "approve",
-            args: [exchangeAddress, units],
-            chainId: elysiumTestnet.id,
-          });
-          await client.waitForTransactionReceipt({ hash: approveHash });
-        }
-        const quoted = await client.readContract({
+        const shares = (await client!.readContract({
           address: exchangeAddress,
           abi: exchangeAbi,
           functionName: "quoteBuy",
-          args: [BigInt(market.onchainId), index, units],
-        });
-        const minShares = (quoted * 97n) / 100n;
-        const hash = await writeContractAsync({
-          address: exchangeAddress,
-          abi: exchangeAbi,
-          functionName: "buy",
-          args: [BigInt(market.onchainId), index, units, minShares],
-          chainId: elysiumTestnet.id,
-        });
-        await client.waitForTransactionReceipt({ hash });
+          args: [BigInt(market.onchainId), index, parsed.units],
+        })) as bigint;
+        const hash = await send(exchangeAddress, exchangeAbi, "buy", [
+          BigInt(market.onchainId),
+          index,
+          parsed.units,
+          (shares * 97n) / 100n,
+        ]);
+        await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+        toastTx(pending, "Bought", hash, true);
       } else {
-        const quoted = await client.readContract({
+        const row = (await client!.readContract({
           address: exchangeAddress,
           abi: exchangeAbi,
           functionName: "quoteSell",
-          args: [BigInt(market.onchainId), index, units],
-        });
-        const minNet = (quoted[2] * 97n) / 100n;
-        const hash = await writeContractAsync({
-          address: exchangeAddress,
-          abi: exchangeAbi,
-          functionName: "sell",
-          args: [BigInt(market.onchainId), index, units, minNet],
-          chainId: elysiumTestnet.id,
-        });
-        await client.waitForTransactionReceipt({ hash });
+          args: [BigInt(market.onchainId), index, parsed.units],
+        })) as readonly [bigint, bigint, bigint];
+        const hash = await send(exchangeAddress, exchangeAbi, "sell", [
+          BigInt(market.onchainId),
+          index,
+          parsed.units,
+          (row[2] * 97n) / 100n,
+        ]);
+        await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+        toastTx(pending, "Sold", hash, true);
       }
-      await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
-      toast.success(tab === "buy" ? "Bought" : "Sold", { id: pending });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Transaction failed";
-      toast.error(message.slice(0, 180), { id: pending });
+      const hash = (err as { hash?: string }).hash;
+      const message = explainTxError(err);
+      if (hash) toastTx(pending, message, hash as `0x${string}`, false);
+      else toast.error(message, { id: pending });
     } finally {
       setBusy(false);
     }
   }
 
-  const price = outcome?.price ?? 0;
-  const shares = outcome?.shares ?? 0n;
+  if (!binary) {
+    return (
+      <aside className="rounded-2xl border border-line bg-surface p-4">
+        <p className="text-sm text-muted">Launch markets are binary. This market is not open for trading.</p>
+      </aside>
+    );
+  }
+
+  const label = closed
+    ? market.voided
+      ? "Voided"
+      : "Settled"
+    : !isConnected
+      ? "Connect wallet"
+      : busy
+        ? "Confirm in wallet"
+        : needsApprove
+          ? "Approve"
+          : tab === "buy"
+            ? "Buy"
+            : "Sell";
 
   return (
     <aside className="rounded-2xl border border-line bg-surface p-4 lg:sticky lg:top-24">
       <div className="mb-3 flex gap-3 text-sm">
-        <button className={`font-semibold ${tab === "buy" ? "text-fg" : "text-muted"}`} onClick={() => setTab("buy")}>Buy</button>
-        <button className={`font-semibold ${tab === "sell" ? "text-fg" : "text-muted"}`} onClick={() => setTab("sell")}>Sell</button>
-        <span className="ml-auto text-xs text-faint">Fee {market.feeBps ?? 0} bps</span>
+        <button className={`font-semibold ${tab === "buy" ? "text-fg" : "text-muted"}`} onClick={() => setTab("buy")}>
+          Buy
+        </button>
+        <button className={`font-semibold ${tab === "sell" ? "text-fg" : "text-muted"}`} onClick={() => setTab("sell")}>
+          Sell
+        </button>
+        <span className="ml-auto text-xs text-faint">Fee 0</span>
       </div>
-      <p className="mb-2 truncate text-sm font-medium">{outcome?.name}</p>
       <div className="grid grid-cols-2 gap-2">
-        {market.outcomes.slice(0, 2).map((o) => (
+        {market.outcomes.map((o) => (
           <button
             key={o.id}
             onClick={() => onOutcome?.(o.id)}
@@ -131,42 +227,95 @@ export function ChainTicket({
           </button>
         ))}
       </div>
-      {market.outcomes.length > 2 ? (
-        <div className="mt-3 space-y-1">
-          {market.outcomes.map((o) => (
-            <button
-              key={o.id}
-              onClick={() => onOutcome?.(o.id)}
-              className={`flex h-9 w-full items-center justify-between rounded-lg px-2 text-sm ${o.id === outcome?.id ? "bg-surface-2" : ""}`}
-            >
-              <span className="truncate">{o.name}</span>
-              <span className="tabular-nums text-muted">{Math.round(o.price)}¢</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <p className="mt-4 text-sm text-muted">{tab === "buy" ? "Spend pUSD" : "Shares to sell"}</p>
+      <p className="mt-4 text-sm text-muted">{tab === "buy" ? `Spend ${COLLATERAL_SYMBOL}` : "Shares to sell"}</p>
       <input
         inputMode="decimal"
         value={amount}
-        onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+        onChange={(e) => setAmount(e.target.value)}
         aria-label="Amount"
         className="mt-1 h-12 w-full bg-transparent text-right text-3xl font-semibold outline-none tabular-nums"
       />
-      <p className="text-right text-xs text-faint">
-        You hold {formatUnits(shares, 6)} · implied {Math.round(price)}¢
+      <p className={`text-right text-xs ${amountMessage ? "text-down" : "text-faint"}`}>
+        {amountMessage ?? `You hold ${formatUnits(held, 6)} · implied ${Math.round(outcome?.price ?? 0)}¢`}
       </p>
+      <p className="mt-2 text-right text-xs text-muted">{quoteLine}</p>
       <div className="mt-3 flex gap-2">
         {chips.map((c) => (
-          <button key={c} onClick={() => setAmount(String((Number(amount) || 0) + c))} className="h-8 flex-1 rounded-lg bg-surface-2 text-xs font-semibold text-muted">
+          <button
+            key={c}
+            onClick={() => setAmount(String((Number(amount) || 0) + c))}
+            className="h-8 flex-1 rounded-lg bg-surface-2 text-xs font-semibold text-muted"
+          >
             +{c}
           </button>
         ))}
       </div>
-      <button disabled={busy || market.settled || market.voided} onClick={() => void submit()} className="mt-4 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink disabled:opacity-50">
-        {market.settled ? "Settled" : isConnected ? (busy ? "Confirm in wallet" : tab === "buy" ? "Buy" : "Sell") : "Connect wallet"}
+      <button
+        disabled={busy || closed || (isConnected && Boolean(amountMessage))}
+        onClick={() => {
+          if (!isConnected) setConnectOpen(true);
+          else void submit();
+        }}
+        className="mt-4 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink disabled:opacity-50"
+      >
+        {label}
       </button>
-      <p className="mt-3 text-center text-xs text-faint">Opens free. Sells and redeems pay the market fee. Gas is HYPE.</p>
+      <p className="mt-3 text-center text-xs text-faint">
+        Approve the exact amount, then click Buy. Gas is HYPE on {activeChain.name}.
+      </p>
     </aside>
+  );
+}
+
+export function RedeemButton({ marketId }: { marketId: number }) {
+  const { address, isConnected } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
+  const { writeContractAsync } = useWriteContract();
+  const client = usePublicClient({ chainId: activeChain.id });
+  const queryClient = useQueryClient();
+  const setConnectOpen = useConnectDialog((s) => s.setOpen);
+  const { chainId } = useAccount();
+  const [busy, setBusy] = useState(false);
+
+  async function redeem() {
+    if (!exchangeAddress) return;
+    if (!isConnected || !address || !client) {
+      setConnectOpen(true);
+      return;
+    }
+    setBusy(true);
+    const pending = toast.loading("Redeeming");
+    try {
+      if (chainId !== activeChain.id) await switchChainAsync({ chainId: activeChain.id });
+      const simulation = await client.simulateContract({
+        address: exchangeAddress,
+        abi: exchangeAbi,
+        functionName: "redeem",
+        args: [BigInt(marketId)],
+        account: address,
+      });
+      const hash = await writeContractAsync(simulation.request);
+      const receipt = await client.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") {
+        toastTx(pending, "The transaction reverted.", hash, false);
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+      toastTx(pending, "Redeemed", hash, true);
+    } catch (err) {
+      toast.error(explainTxError(err), { id: pending });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <button
+      disabled={busy}
+      onClick={() => void redeem()}
+      className="h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-ink disabled:opacity-50"
+    >
+      {busy ? "Confirm" : "Redeem"}
+    </button>
   );
 }

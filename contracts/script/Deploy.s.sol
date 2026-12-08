@@ -57,6 +57,17 @@ contract Deploy is Script {
         console2.log("exchange", address(ex));
         console2.log("resolver", resolver);
         console2.log("markets", ex.marketCount());
+        console2.log("deployBlock", vm.getBlockNumber());
+
+        string memory json = "deployment";
+        vm.serializeUint(json, "chainId", block.chainid);
+        vm.serializeAddress(json, "exchange", address(ex));
+        vm.serializeAddress(json, "quote", address(quote));
+        vm.serializeAddress(json, "resolver", resolver);
+        string memory out = vm.serializeUint(json, "deployBlock", vm.getBlockNumber());
+        string memory path = string.concat("../deployments/", vm.toString(block.chainid), ".json");
+        vm.writeJson(out, path);
+        console2.log("wrote", path);
     }
 
     function _binary(

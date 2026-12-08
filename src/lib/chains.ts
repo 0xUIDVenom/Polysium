@@ -53,3 +53,6 @@ export const walletConnectProjectId =
 
 export const COLLATERAL_SYMBOL = (import.meta.env.VITE_COLLATERAL_SYMBOL as string | undefined)?.trim() || "pUSD";
 export const COLLATERAL_DECIMALS = 6;
+
+const deployRaw = (import.meta.env.VITE_DEPLOY_BLOCK as string | undefined)?.trim() || "0";
+export const deployBlock = /^\d+$/.test(deployRaw) ? BigInt(deployRaw) : 0n;

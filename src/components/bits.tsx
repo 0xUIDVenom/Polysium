@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Bookmark } from "lucide-react";
 import type { Market, Outcome, Tone } from "@/lib/markets";
 import { cardKind, compactUsd } from "@/lib/markets";
-import { useBook } from "@/lib/book";
 import { Crest } from "@/components/icons";
 import { AssetIcon } from "@/components/asset-icon";
 import { Spark } from "@/components/spark";
@@ -64,11 +62,8 @@ function face(image: string) {
 }
 
 export function MarketCard({ market }: { market: Market }) {
-  const quotes = useBook((s) => s.quotes);
-  const savedIds = useBook((s) => s.saved);
-  const toggleSaved = useBook((s) => s.toggleSaved);
+  const quotes: Record<string, number> = {};
   const nav = useNavigate();
-  const saved = savedIds.includes(market.id);
   const kind = cardKind(market);
 
   function open() {
@@ -105,20 +100,14 @@ export function MarketCard({ market }: { market: Market }) {
           ) : null}
           {compactUsd(market.volume)} vol.
         </span>
-        <button
-          aria-label={saved ? "Remove bookmark" : "Save market"}
-          onClick={() => toggleSaved(market.id)}
-          className={`grid size-8 place-items-center rounded-lg ${saved ? "text-fg" : "text-faint"}`}
-        >
-          <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
-        </button>
+        <span />
       </div>
     </article>
   );
 }
 
 function Rows({ market, onOpen }: { market: Market; onOpen: () => void }) {
-  const quotes = useBook((s) => s.quotes);
+  const quotes: Record<string, number> = {};
   return (
     <ul className="space-y-2">
       {market.outcomes.slice(0, 2).map((o) => {
@@ -137,7 +126,7 @@ function Rows({ market, onOpen }: { market: Market; onOpen: () => void }) {
 }
 
 function Binary({ market, onOpen }: { market: Market; onOpen: () => void }) {
-  const quotes = useBook((s) => s.quotes);
+  const quotes: Record<string, number> = {};
   const yes = market.outcomes.find((o) => o.name === "Yes") ?? market.outcomes[0];
   const no = market.outcomes.find((o) => o.name === "No") ?? market.outcomes[1];
   const y = priceOf(quotes, yes);
@@ -164,7 +153,7 @@ function UpDown({ market, onOpen }: { market: Market; onOpen: () => void }) {
 }
 
 function Match({ market, onOpen }: { market: Market; onOpen: () => void }) {
-  const quotes = useBook((s) => s.quotes);
+  const quotes: Record<string, number> = {};
   return (
     <div className="flex flex-1 flex-col">
       <ul className="space-y-2">
@@ -198,7 +187,7 @@ function Match({ market, onOpen }: { market: Market; onOpen: () => void }) {
 }
 
 function PerpBody({ market }: { market: Market }) {
-  const quotes = useBook((s) => s.quotes);
+  const quotes: Record<string, number> = {};
   const perp = market.perp!;
   const px = quotes[`perp:${market.id}`] ?? perp.price;
   const change = ((px - perp.history[0]) / perp.history[0]) * 100;

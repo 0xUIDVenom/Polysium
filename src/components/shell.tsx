@@ -3,21 +3,12 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronDown, Menu, Search, X } from "lucide-react";
 import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
 import { CATEGORIES, categoryLabel } from "@/lib/markets";
-import { useBook } from "@/lib/book";
-import { elysiumTestnet, exchangeConfigured } from "@/lib/chains";
+import { activeChain, COLLATERAL_SYMBOL } from "@/lib/chains";
 import { CatalogProvider, useCatalog } from "@/lib/catalog";
+import { useConnectDialog } from "@/lib/connect";
+import { namedWallets } from "@/lib/wagmi";
 import { Mark } from "@/components/mark";
 import { CategoryIcon } from "@/components/asset-icon";
-
-function useDesk() {
-  useEffect(() => {
-    void useBook.persist.rehydrate();
-    const id = window.setInterval(() => {
-      if (useBook.getState().mode === "demo") useBook.getState().tick();
-    }, 1700);
-    return () => window.clearInterval(id);
-  }, []);
-}
 
 const primaryLinks = [
   { to: "/" as const, label: "Trending" },
@@ -26,7 +17,6 @@ const primaryLinks = [
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
-  useDesk();
   return (
     <CatalogProvider>
       <Frame>{children}</Frame>
@@ -36,21 +26,18 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function Frame({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const mode = useBook((s) => s.mode);
-  const setMode = useBook((s) => s.setMode);
-  const signedIn = useBook((s) => s.signedIn);
-  const name = useBook((s) => s.name);
-  const cash = useBook((s) => s.cash);
-  const openAuth = useBook((s) => s.openAuth);
-  const authOpen = useBook((s) => s.authOpen);
   const catalog = useCatalog();
   const { address, isConnected, chainId } = useAccount();
+  const { switchChain } = useSwitchChain();
+  const connectOpen = useConnectDialog((s) => s.open);
+  const setConnectOpen = useConnectDialog((s) => s.setOpen);
   const [q, setQ] = useState("");
   const [nav, setNav] = useState(false);
   const [more, setMore] = useState(false);
-  const [connectOpen, setConnectOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const hits = useMemo(() => catalog.search(q), [catalog, q]);
-  const onTestnet = chainId === elysiumTestnet.id;
+  const wrongNetwork = isConnected && chainId !== activeChain.id;
+  const explorer = activeChain.blockExplorers.default.url;
 
   return (
     <div className="min-h-screen bg-bg text-fg pb-16 md:pb-0">
@@ -92,43 +79,47 @@ function Frame({ children }: { children: ReactNode }) {
             {q && hits.length > 0 ? <Hits hits={hits} onPick={() => setQ("")} /> : null}
           </div>
           <div className="ml-auto flex items-center gap-2 md:ml-3">
-            <div className="hidden rounded-lg border border-line p-0.5 text-xs font-semibold sm:flex" role="group" aria-label="Book">
+            {wrongNetwork ? (
               <button
-                className={`h-8 rounded-md px-2 ${mode === "demo" ? "bg-fg text-bg" : "text-muted"}`}
-                aria-pressed={mode === "demo"}
-                onClick={() => setMode("demo")}
+                onClick={() => switchChain({ chainId: activeChain.id })}
+                className="h-10 rounded-lg bg-down px-4 text-sm font-semibold text-white"
               >
-                Demo
+                Wrong network
               </button>
-              <button
-                className={`h-8 rounded-md px-2 ${mode === "testnet" ? "bg-fg text-bg" : "text-muted"}`}
-                aria-pressed={mode === "testnet"}
-                onClick={() => setMode("testnet")}
-              >
-                Testnet
-              </button>
-            </div>
-            {mode === "demo" ? (
-              signedIn ? (
-                <Link to="/portfolio" className="text-right">
-                  <p className="text-xs text-faint">{name}</p>
-                  <p className="text-sm font-semibold tabular-nums">${cash.toLocaleString("en-US", { maximumFractionDigits: 0 })}</p>
-                </Link>
-              ) : (
-                <button
-                  onClick={() => openAuth(true)}
-                  className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-ink"
-                >
-                  Enter demo
-                </button>
-              )
             ) : isConnected && address ? (
-              <Link to="/portfolio" className="text-right">
-                <p className="text-xs text-faint">{onTestnet ? "Elysium testnet" : "Wrong network"}</p>
-                <p className="text-sm font-semibold tabular-nums">
+              <div className="relative">
+                <button
+                  onClick={() => setAccountOpen((v) => !v)}
+                  className="h-10 rounded-lg border border-line px-3 text-sm font-semibold tabular-nums"
+                >
                   {address.slice(0, 6)}…{address.slice(-4)}
-                </p>
-              </Link>
+                </button>
+                {accountOpen ? (
+                  <div className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-line bg-surface p-2 text-sm">
+                    <button
+                      className="block w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(address);
+                        setAccountOpen(false);
+                      }}
+                    >
+                      Copy address
+                    </button>
+                    <a
+                      className="block rounded-lg px-3 py-2 hover:bg-surface-2"
+                      href={`${explorer}/address/${address}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View on explorer
+                    </a>
+                    <Link to="/portfolio" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
+                      Portfolio
+                    </Link>
+                    <DisconnectRow onDone={() => setAccountOpen(false)} />
+                  </div>
+                ) : null}
+              </div>
             ) : (
               <button
                 onClick={() => setConnectOpen(true)}
@@ -190,9 +181,9 @@ function Frame({ children }: { children: ReactNode }) {
                   <Link to="/docs" className="block rounded-lg px-3 py-2 text-sm hover:bg-surface-2" onClick={() => setMore(false)}>
                     Docs
                   </Link>
-                  <Link to="/pro" className="block rounded-lg px-3 py-2 text-sm hover:bg-surface-2" onClick={() => setMore(false)}>
+                  <a href="/docs#fees" className="block rounded-lg px-3 py-2 text-sm hover:bg-surface-2" onClick={() => setMore(false)}>
                     Fees
-                  </Link>
+                  </a>
                   <Link to="/c/$slug" params={{ slug: "commodities" }} className="block rounded-lg px-3 py-2 text-sm hover:bg-surface-2" onClick={() => setMore(false)}>
                     Commodities
                   </Link>
@@ -219,19 +210,11 @@ function Frame({ children }: { children: ReactNode }) {
         </div>
         {nav ? (
           <div className="max-h-[70vh] space-y-1 overflow-y-auto border-t border-line px-4 py-3 md:hidden">
-            <div className="mb-2 flex rounded-lg border border-line p-0.5 text-sm font-semibold" role="group" aria-label="Book">
-              <button className={`h-10 flex-1 rounded-md ${mode === "demo" ? "bg-fg text-bg" : "text-muted"}`} onClick={() => setMode("demo")}>
-                Demo
-              </button>
-              <button className={`h-10 flex-1 rounded-md ${mode === "testnet" ? "bg-fg text-bg" : "text-muted"}`} onClick={() => setMode("testnet")}>
-                Testnet
-              </button>
-            </div>
             <Link to="/" className="block rounded-xl px-3 py-3 text-sm font-semibold" onClick={() => setNav(false)}>
-              Predict
+              Markets
             </Link>
             <Link to="/invest" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
-              Prices
+              Perps · soon
             </Link>
             <Link to="/portfolio" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
               Portfolio
@@ -261,27 +244,29 @@ function Frame({ children }: { children: ReactNode }) {
       </header>
       <div className="border-b border-line bg-surface/60">
         <p className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-xs text-muted">
-          {mode === "demo" ? (
-            <span>Demo book. Prices move in this browser. Nothing on this board is onchain.</span>
-          ) : catalog.status === "unconfigured" ? (
-            <span>Testnet mode. This deployment has no exchange address yet, so the chain board is empty. The demo book is one toggle away.</span>
+          {catalog.status === "unconfigured" ? (
+            <span>
+              Markets open soon. Follow{" "}
+              <a className="underline" href="https://x.com/0xPolysium" target="_blank" rel="noreferrer">
+                @0xPolysium
+              </a>{" "}
+              on X.
+            </span>
           ) : catalog.status === "error" ? (
-            <span>Could not read Elysium testnet. {catalog.error}</span>
+            <span>Couldn't load markets. Retry from the board.</span>
           ) : (
             <span>
-              Elysium testnet · chain 99801 · fully collateralized outcomes · pUSD quote · HYPE gas
-              {exchangeConfigured ? "" : ""}
+              {activeChain.name} · chain {activeChain.id} · {COLLATERAL_SYMBOL} · HYPE gas
             </span>
           )}
         </p>
       </div>
       <main className="mx-auto min-w-0 max-w-7xl px-4 py-5">{children}</main>
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-bg/95 px-1 py-2 backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-bg/95 px-1 py-2 backdrop-blur md:hidden">
         <Link to="/" className="grid place-items-center text-xs font-semibold text-muted">Markets</Link>
-        <Link to="/invest" className="grid place-items-center text-xs font-semibold text-muted">Perps</Link>
-        <Link to="/combos" className="grid place-items-center text-xs font-semibold text-muted">Combos</Link>
-        <Link to="/pro" className="grid place-items-center text-xs font-semibold text-muted">Pro</Link>
-        <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Book</Link>
+        <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Portfolio</Link>
+        <Link to="/docs" className="grid place-items-center text-xs font-semibold text-muted">Docs</Link>
+        <button className="text-xs font-semibold text-muted" onClick={() => setNav(true)}>More</button>
       </nav>
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between">
@@ -296,8 +281,8 @@ function Frame({ children }: { children: ReactNode }) {
             <Link to="/portfolio" className="hover:text-fg">Portfolio</Link>
             <Link to="/docs" className="hover:text-fg">Docs</Link>
             <Link to="/terms" className="hover:text-fg">Risk</Link>
-            <Link to="/pro" className="hover:text-fg">Fees</Link>
-            <a className="hover:text-fg" href="https://testnet.elysium.kinetiq.xyz/explorer" target="_blank" rel="noreferrer">
+            <a className="hover:text-fg" href="/docs#fees">Fees</a>
+            <a className="hover:text-fg" href={explorer} target="_blank" rel="noreferrer">
               Explorer
             </a>
             <a className="hover:text-fg" href="https://x.com/0xPolysium" target="_blank" rel="noreferrer">
@@ -306,7 +291,6 @@ function Frame({ children }: { children: ReactNode }) {
           </nav>
         </div>
       </footer>
-      {authOpen ? <DemoCard /> : null}
       {connectOpen ? <ConnectCard onClose={() => setConnectOpen(false)} /> : null}
     </div>
   );
@@ -333,112 +317,105 @@ function Hits({
   );
 }
 
-function DemoCard() {
-  const openAuth = useBook((s) => s.openAuth);
-  const signUp = useBook((s) => s.signUp);
-  const signedIn = useBook((s) => s.signedIn);
-  const signOut = useBook((s) => s.signOut);
-  const name = useBook((s) => s.name);
-  const [draft, setDraft] = useState(name);
+function DisconnectRow({ onDone }: { onDone: () => void }) {
+  const { disconnect } = useDisconnect();
   return (
-    <div className="fixed inset-0 z-50 grid place-items-end bg-bg/70 p-4 sm:place-items-center">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6" role="dialog" aria-labelledby="demo-title">
-        <div className="flex items-start justify-between gap-4">
-          <h2 id="demo-title" className="text-2xl font-semibold">{signedIn ? name : "Enter the demo book"}</h2>
-          <button className="grid size-10 place-items-center rounded-full hover:bg-surface-2" onClick={() => openAuth(false)} aria-label="Close">
-            <X className="size-5" />
-          </button>
-        </div>
-        <p className="mt-2 text-sm text-muted">$10,000 of paper cash. Fills stay in this browser. Switch to Testnet to trade the contracts.</p>
-        {signedIn ? (
-          <button
-            className="mt-6 h-12 w-full rounded-lg border border-line font-semibold"
-            onClick={() => {
-              signOut();
-              openAuth(false);
-            }}
-          >
-            Leave demo
-          </button>
-        ) : (
-          <form
-            className="mt-6 space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              signUp(draft);
-            }}
-          >
-            <label className="block text-sm text-muted" htmlFor="trader">
-              Display name
-            </label>
-            <input
-              id="trader"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Your name"
-              className="h-12 w-full rounded-xl border border-line bg-bg px-4 outline-none focus:border-primary"
-            />
-            <button className="h-12 w-full rounded-lg bg-primary font-semibold text-primary-ink" type="submit">
-              Enter demo
-            </button>
-          </form>
-        )}
-      </div>
-    </div>
+    <button
+      className="block w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2"
+      onClick={() => {
+        disconnect();
+        onDone();
+      }}
+    >
+      Disconnect
+    </button>
   );
 }
 
 function ConnectCard({ onClose }: { onClose: () => void }) {
   const connectors = useConnectors();
   const { connect, isPending, error } = useConnect();
-  const { isConnected, chainId } = useAccount();
-  const { disconnect } = useDisconnect();
-  const { switchChain, isPending: switching } = useSwitchChain();
-  const seen = new Set<string>();
-  const unique = connectors.filter((c) => {
-    if (seen.has(c.name)) return false;
-    seen.add(c.name);
-    return true;
-  });
+  const { isConnected } = useAccount();
+  const [ready, setReady] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (isConnected) onClose();
+  }, [isConnected, onClose]);
+
+  useEffect(() => {
+    let cancel = false;
+    void Promise.all(
+      connectors.map(async (connector) => {
+        try {
+          return [connector.id, Boolean(await connector.getProvider())] as const;
+        } catch {
+          return [connector.id, false] as const;
+        }
+      }),
+    ).then((rows) => {
+      if (!cancel) setReady(Object.fromEntries(rows));
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [connectors]);
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-end bg-bg/70 p-4 sm:place-items-center">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6" role="dialog" aria-labelledby="connect-title">
+    <div className="fixed inset-0 z-50 grid place-items-end bg-bg/70 p-4 sm:place-items-center" onClick={onClose}>
+      <div
+        className="w-full max-w-md rounded-2xl border border-line bg-surface p-6"
+        role="dialog"
+        aria-labelledby="connect-title"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="flex items-start justify-between gap-4">
-          <h2 id="connect-title" className="text-2xl font-semibold">Connect a wallet</h2>
-          <button className="grid size-10 place-items-center rounded-full hover:bg-surface-2" onClick={onClose} aria-label="Close">
+          <h2 id="connect-title" className="text-2xl font-semibold">
+            Connect a wallet
+          </h2>
+          <button className="grid size-10 place-items-center rounded-full hover:bg-surface-2" onClick={onClose} aria-label="Close connect dialog">
             <X className="size-5" />
           </button>
         </div>
         <p className="mt-2 text-sm text-muted">
-          MetaMask, Rabby, or any injected wallet. Polysium trades on Elysium testnet. Gas is HYPE. Collateral is pUSD.
+          {activeChain.name} · chain {activeChain.id}. Gas is HYPE. Collateral is {COLLATERAL_SYMBOL}.
         </p>
         <div className="mt-5 space-y-2">
-          {unique.map((connector) => (
-            <button
-              key={connector.uid}
-              disabled={isPending}
-              onClick={() => connect({ connector })}
-              className="h-12 w-full rounded-lg border border-line text-sm font-semibold hover:bg-surface-2"
-            >
-              {connector.name}
-            </button>
-          ))}
-          {unique.length === 0 ? <p className="text-sm text-muted">No injected wallet found in this browser.</p> : null}
+          {namedWallets.map((wallet) => {
+            const connector = connectors.find((item) => item.id === wallet.id);
+            const installed = connector ? ready[connector.id] : false;
+            if (connector && installed) {
+              return (
+                <button
+                  key={wallet.id}
+                  disabled={isPending}
+                  onClick={() => connect({ connector })}
+                  className="h-12 w-full rounded-lg border border-line text-sm font-semibold hover:bg-surface-2"
+                >
+                  {wallet.name}
+                </button>
+              );
+            }
+            return (
+              <a
+                key={wallet.id}
+                href={wallet.install}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-12 w-full items-center justify-center rounded-lg border border-line text-sm font-semibold text-muted hover:bg-surface-2"
+              >
+                {wallet.name} is not installed
+              </a>
+            );
+          })}
         </div>
-        {isConnected && chainId !== elysiumTestnet.id ? (
-          <button
-            className="mt-3 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink"
-            disabled={switching}
-            onClick={() => switchChain({ chainId: elysiumTestnet.id })}
-          >
-            Switch to Elysium testnet
-          </button>
-        ) : null}
-        {isConnected ? (
-          <button className="mt-3 h-12 w-full rounded-lg border border-line text-sm font-semibold" onClick={() => disconnect()}>
-            Disconnect
-          </button>
-        ) : null}
         {error ? <p className="mt-3 text-sm text-down">{error.message}</p> : null}
       </div>
     </div>

@@ -68,3 +68,5 @@ Root build: `npm run build`. Required env:
 - `VITE_ELYSIUM_RPC_URL` optional
 - `VITE_WALLETCONNECT_PROJECT_ID` optional
 - `VITE_AUTH_ENABLED=false`
+- `VITE_DEPLOY_BLOCK` — the `deployBlock` field in `deployments/<chainId>.json`. The deploy script writes that file, including `deployBlock`, next to the repo root. Log reads start at `max(deployBlock, latest - 2000)` and walk forward in 2000-block chunks.
+- `VITE_USE_PARTNER_LOGOS=false` until HYPE and Kinetiq permission is confirmed. `VITE_CHAIN=mainnet` points reads and writes at chain 99901 and uses `VITE_ELYSIUM_RPC_URL` for that chain.

@@ -4,13 +4,12 @@ import { Shell } from "@/components/shell";
 import { MarketCard } from "@/components/bits";
 import { CategoryIcon } from "@/components/asset-icon";
 import { useCatalog } from "@/lib/catalog";
-import { useBook } from "@/lib/book";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Markets · Polysium" },
-      { name: "description", content: "Outcome markets on Elysium. Fully collateralized. Beta." },
+      { name: "description", content: "The prediction market for Elysium." },
     ],
   }),
   component: Home,
@@ -26,31 +25,17 @@ function Home() {
 
 function HomeBoard() {
   const catalog = useCatalog();
-  const mode = useBook((s) => s.mode);
-  const setMode = useBook((s) => s.setMode);
   const [topic, setTopic] = useState("all");
-  const live = catalog.markets.filter((m) => m.kind !== "perp");
+  const live = catalog.markets;
   const cats = Array.from(new Set(live.map((m) => m.category)));
   const grid = live.filter((m) => topic === "all" || m.category === topic);
 
   return (
     <div>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Markets</h1>
-          <p className="mt-1 text-sm text-muted">Prices are probabilities. A winning share pays 1 collateral unit.</p>
-        </div>
-        {mode === "demo" ? (
-          <button className="h-9 rounded-lg border border-line px-3 text-sm" onClick={() => setMode("testnet")}>
-            Leave sample board
-          </button>
-        ) : null}
+      <div className="mb-5">
+        <h1 className="text-2xl font-semibold tracking-tight">Markets</h1>
+        <p className="mt-1 text-sm text-muted">Prices are probabilities. A winning share pays 1 collateral unit.</p>
       </div>
-      {mode === "demo" ? (
-        <p className="mb-4 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
-          Sample board. These markets are not onchain.
-        </p>
-      ) : null}
       <div className="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1">
         <Chip active={topic === "all"} onClick={() => setTopic("all")} label="All" />
         {cats.map((slug) => (
@@ -59,19 +44,23 @@ function HomeBoard() {
       </div>
       {catalog.status === "loading" ? <SkeletonGrid /> : null}
       {catalog.status === "error" ? (
-        <p className="rounded-xl border border-line px-4 py-8 text-sm text-muted">
-          Could not read Elysium. {catalog.error}
-        </p>
+        <div className="rounded-xl border border-line px-4 py-10 text-center">
+          <p className="text-lg font-semibold">Couldn't load markets.</p>
+          <button className="mt-4 h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-ink" onClick={() => catalog.refetch()}>
+            Retry
+          </button>
+        </div>
       ) : null}
       {catalog.status === "unconfigured" ? (
         <div className="rounded-xl border border-line px-4 py-10 text-center">
-          <p className="text-lg font-semibold">No exchange configured</p>
+          <p className="text-lg font-semibold">Markets open soon.</p>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted">
-            Set the testnet exchange and collateral addresses to load onchain markets. You can open a labeled sample board in the meantime.
+            Follow{" "}
+            <a className="underline" href="https://x.com/0xPolysium" target="_blank" rel="noreferrer">
+              @0xPolysium
+            </a>{" "}
+            on X.
           </p>
-          <button className="mt-5 h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-ink" onClick={() => setMode("demo")}>
-            Show sample board
-          </button>
         </div>
       ) : null}
       {catalog.status === "ready" && grid.length === 0 ? (

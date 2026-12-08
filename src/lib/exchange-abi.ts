@@ -150,6 +150,24 @@ export const exchangeAbi = [
       { name: "priceWad", type: "uint256", indexed: false },
     ],
   },
+  ...[
+    "Closed",
+    "PausedMarket",
+    "BadStatus",
+    "Slippage",
+    "CapExceeded",
+    "TooEarly",
+    "Depth",
+    "NothingToRedeem",
+    "NotResolver",
+    "NotOwner",
+    "FeeTooHigh",
+    "SeedTooSmall",
+    "BadOutcome",
+    "BadPrice",
+    "BadQuote",
+    "ZeroAddress",
+  ].map((name) => ({ type: "error" as const, name, inputs: [] as const })),
 ] as const;
 
 export const quoteAbi = [

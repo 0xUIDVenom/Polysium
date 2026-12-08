@@ -5,7 +5,7 @@
 ## What every market stores
 - The question and rules.
 - The public resolution source URL.
-- The close time (`endTime`). Buy, sell, and split revert at `endTime`. Merge stays available so a complete set can still be unwound. The owner can call `closeMarket` to set `endTime` to now when a barrier market is already decided.
+- The close time (`endTime`). Buy, sell, and split revert at `endTime`. Merge stays available so a complete set can still be unwound. The owner or the resolver can call `closeMarket` to set `endTime` to now when a barrier market is already decided.
 - The resolver address.
 
 ## Timeline

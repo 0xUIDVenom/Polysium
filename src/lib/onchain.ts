@@ -1,10 +1,10 @@
 import { createPublicClient, formatUnits, http, parseAbiItem, zeroAddress, type Address } from "viem";
-import { elysiumTestnet, exchangeAddress, quoteAddress, rpcUrl } from "@/lib/chains";
+import { activeChain, deployBlock, exchangeAddress, quoteAddress, rpcUrl } from "@/lib/chains";
 import { exchangeAbi } from "@/lib/exchange-abi";
 import type { Market, Outcome, Tone } from "@/lib/markets";
 
 export const publicClient = createPublicClient({
-  chain: elysiumTestnet,
+  chain: activeChain,
   transport: http(rpcUrl),
 });
 
@@ -92,7 +92,7 @@ export function mapChainMarket(
       name,
       price,
       tone: TONES[index % TONES.length] ?? "up",
-      history: Array.from({ length: 16 }, () => price),
+      history: [price],
       shares: balances[index] ?? 0n,
     };
   });
@@ -156,17 +156,32 @@ const tradedEvent = parseAbiItem(
   "event Traded(uint256 indexed marketId, address indexed trader, uint8 outcome, bool isBuy, uint256 collateral, uint256 shares, uint256 priceWad)",
 );
 
-export async function readPriceHistory(marketId: number): Promise<Map<number, number[]>> {
+const LOG_SPAN = 2000n;
+
+async function logsFromDeployWindow(filter: { marketId?: bigint; trader?: Address }) {
+  if (!exchangeAddress) return [];
   const latest = await publicClient.getBlockNumber();
-  const fromBlock = latest > 80_000n ? latest - 80_000n : 0n;
+  let from = latest > LOG_SPAN ? latest - LOG_SPAN : 0n;
+  if (deployBlock > from) from = deployBlock;
+  if (from > latest) return [];
+  const logs = [];
+  for (let start = from; start <= latest; start += LOG_SPAN) {
+    const end = start + LOG_SPAN - 1n > latest ? latest : start + LOG_SPAN - 1n;
+    const chunk = await publicClient.getLogs({
+      address: exchangeAddress,
+      event: tradedEvent,
+      args: filter,
+      fromBlock: start,
+      toBlock: end,
+    });
+    logs.push(...chunk);
+  }
+  return logs;
+}
+
+export async function readPriceHistory(marketId: number): Promise<Map<number, number[]>> {
   if (!exchangeAddress) return new Map();
-  const logs = await publicClient.getLogs({
-    address: exchangeAddress,
-    event: tradedEvent,
-    args: { marketId: BigInt(marketId) },
-    fromBlock,
-    toBlock: latest,
-  });
+  const logs = await logsFromDeployWindow({ marketId: BigInt(marketId) });
   const series = new Map<number, number[]>();
   for (const log of logs) {
     const outcome = Number(log.args.outcome ?? 0);
@@ -188,15 +203,7 @@ export type ChainFill = {
 
 export async function readUserFills(user: Address, titles: Map<string, string>): Promise<ChainFill[]> {
   if (!exchangeAddress) return [];
-  const latest = await publicClient.getBlockNumber();
-  const fromBlock = latest > 80_000n ? latest - 80_000n : 0n;
-  const logs = await publicClient.getLogs({
-    address: exchangeAddress,
-    event: tradedEvent,
-    args: { trader: user },
-    fromBlock,
-    toBlock: latest,
-  });
+  const logs = await logsFromDeployWindow({ trader: user });
   return logs
     .slice(-12)
     .reverse()

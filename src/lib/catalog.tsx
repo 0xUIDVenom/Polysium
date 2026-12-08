@@ -1,21 +1,21 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAccount } from "wagmi";
 import { exchangeConfigured } from "@/lib/chains";
-import { byCategory, getMarket, markets, searchMarkets, type Market } from "@/lib/markets";
+import type { Market } from "@/lib/markets";
 import { readBoard } from "@/lib/onchain";
-import { useBook } from "@/lib/book";
 
 export type CatalogStatus = "ready" | "loading" | "error" | "unconfigured";
 
 export type Catalog = {
-  source: "demo" | "testnet";
+  source: "chain";
   status: CatalogStatus;
   error?: string;
   markets: Market[];
   get: (id: string) => Market | undefined;
   search: (q: string) => Market[];
   byCategory: (slug: string) => Market[];
+  refetch: () => void;
 };
 
 function searchOf(list: Market[], q: string) {
@@ -34,77 +34,55 @@ function categoryOf(list: Market[], slug: string) {
   return list.filter((m) => m.category === slug);
 }
 
-export const demoCatalog: Catalog = {
-  source: "demo",
-  status: "ready",
-  markets,
-  get: getMarket,
-  search: searchMarkets,
-  byCategory,
+const empty: Catalog = {
+  source: "chain",
+  status: "unconfigured",
+  markets: [],
+  get: () => undefined,
+  search: () => [],
+  byCategory: () => [],
+  refetch: () => undefined,
 };
 
-const CatalogContext = createContext<Catalog>(demoCatalog);
+const CatalogContext = createContext<Catalog>(empty);
 
 export function useCatalog() {
   return useContext(CatalogContext);
 }
 
 export function CatalogProvider({ children }: { children: ReactNode }) {
-  const mode = useBook((s) => s.mode);
   const { address } = useAccount();
   const query = useQuery({
     queryKey: ["polysium-board", address ?? "anon"],
-    enabled: mode === "testnet" && exchangeConfigured,
+    enabled: exchangeConfigured,
     queryFn: () => readBoard(address),
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
     retry: 1,
   });
 
   const value = useMemo<Catalog>(() => {
-    if (mode !== "testnet") return demoCatalog;
-    if (!exchangeConfigured) {
-      return {
-        source: "testnet",
-        status: "unconfigured",
-        markets: [],
-        error: "No exchange is configured for this deployment.",
-        get: () => undefined,
-        search: () => [],
-        byCategory: () => [],
-      };
+    if (!exchangeConfigured) return empty;
+    if (query.isPending && !query.data) {
+      return { ...empty, status: "loading" };
     }
-    if (query.isPending) {
-      return {
-        source: "testnet",
-        status: "loading",
-        markets: [],
-        get: () => undefined,
-        search: () => [],
-        byCategory: () => [],
-      };
+    if (query.isError && !query.data) {
+      return { ...empty, status: "error" };
     }
-    if (query.isError) {
-      const message = query.error instanceof Error ? query.error.message : "Could not read Elysium.";
-      return {
-        source: "testnet",
-        status: "error",
-        error: message,
-        markets: [],
-        get: () => undefined,
-        search: () => [],
-        byCategory: () => [],
-      };
-    }
-    const list = query.data ?? [];
+    const list = (query.data ?? []).filter((market) => market.outcomes.length === 2);
     return {
-      source: "testnet",
+      source: "chain",
       status: "ready",
       markets: list,
       get: (id) => list.find((m) => m.id === id),
       search: (q) => searchOf(list, q),
       byCategory: (slug) => categoryOf(list, slug),
+      refetch: () => {
+        void query.refetch();
+      },
     };
-  }, [mode, query.isPending, query.isError, query.error, query.data]);
+  }, [query]);
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }

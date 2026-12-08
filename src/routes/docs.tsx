@@ -20,6 +20,8 @@ function DocsPage() {
         <p className="mt-3 text-sm leading-relaxed text-muted">
           Polysium is a prediction market on Elysium. A share pays 1 collateral unit if the outcome happens and 0 if it does not. There is no leverage. Contracts are unaudited. Deposits are capped.
         </p>
+        <h2 id="fees" className="mt-8 text-lg font-semibold">Fees</h2>
+        <p className="mt-2 text-sm text-muted">The launch fee is 0. Opening a position is free. A void pays 0.5 per share on a binary market and does not charge a fee.</p>
         <h2 className="mt-8 text-lg font-semibold">Caps</h2>
         <p className="mt-2 text-sm text-muted">Default proposal: 5,000 collateral per market, 50,000 global, 1,000 per wallet per market. The admin can change these onchain.</p>
         <h2 className="mt-8 text-lg font-semibold">Resolution</h2>

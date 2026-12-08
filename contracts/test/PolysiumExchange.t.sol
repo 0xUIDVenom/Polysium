@@ -383,6 +383,22 @@ contract PolysiumExchangeTest is Test {
         ex.settle(id, 0);
     }
 
+    function test_resolverCanCloseMarket() public {
+        uint256 id = _create(2, false, 0, 0);
+        address resolver = makeAddr("closer");
+        ex.setResolver(id, resolver);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.NotResolver.selector);
+        ex.closeMarket(id);
+        vm.prank(resolver);
+        ex.closeMarket(id);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.Closed.selector);
+        ex.buy(id, 0, 10 * UNIT, 0);
+        vm.prank(resolver);
+        ex.settle(id, 0);
+    }
+
     function test_openingPriceIsSetBeforeAnyTrade() public {
         uint256 skewed = ex.createMarket(
             "Will the print clear the line?",
