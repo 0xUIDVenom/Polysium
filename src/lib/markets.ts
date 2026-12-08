@@ -39,6 +39,7 @@ export const CATEGORIES: { slug: string; label: string }[] = [
   { slug: "politics", label: "Politics" },
   { slug: "sports", label: "Sports" },
   { slug: "culture", label: "Culture" },
+  { slug: "macro", label: "Macro" },
   { slug: "crypto", label: "Crypto" },
   { slug: "commodities", label: "Commodities" },
   { slug: "climate", label: "Climate" },

@@ -62,6 +62,7 @@ Runbook: the signer deploys and sets caps, then creates markets with `resolver =
 Root build: `npm run build`. Required env:
 
 - `VITE_CHAIN=testnet` (flip to `mainnet` when the owner has deployed)
+- `VITE_DEMO=true` shows the 15-market launch board and a 1,000 pUSD simulated balance when no exchange address is set. A mainnet build ignores it.
 - `VITE_EXCHANGE_ADDRESS`
 - `VITE_QUOTE_ADDRESS`
 - `VITE_COLLATERAL_SYMBOL` (`pUSD` on testnet, `USDC` when mainnet collateral is confirmed)

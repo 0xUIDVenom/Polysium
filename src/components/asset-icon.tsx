@@ -7,6 +7,7 @@ const CATEGORY_ICONS: Record<string, string> = {
   crypto: "/icons/categories/crypto.svg",
   culture: "/icons/categories/culture.svg",
   elysium: "/icons/categories/elysium.svg",
+  macro: "/icons/categories/macro.svg",
   economics: "/icons/categories/macro.svg",
   finance: "/icons/categories/macro.svg",
   commodities: "/icons/categories/macro.svg",

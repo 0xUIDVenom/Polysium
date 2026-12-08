@@ -1,0 +1,169 @@
+{
+  "markets": [
+    {
+      "id": "btc-ge-47000-dec15",
+      "category": "crypto",
+      "tag": "Price",
+      "question": "Will BTC be at or above $47,000 at 16:00 UTC on Dec 15, 2026?",
+      "close_utc": "2026-12-15T16:00:00Z",
+      "yes": 48,
+      "volume": 2400000,
+      "rules": "YES if the Coinbase BTC-USD 1-minute candle opening at 16:00:00 UTC on Dec 15, 2026 is at or above $47,000. An exact tie is YES.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/BTC-USD"
+    },
+    {
+      "id": "btc-ge-50000-dec29",
+      "category": "crypto",
+      "tag": "Price",
+      "question": "Will BTC be at or above $50,000 at 16:00 UTC on Dec 29, 2026?",
+      "close_utc": "2026-12-29T16:00:00Z",
+      "yes": 26,
+      "volume": 980000,
+      "rules": "YES if the Coinbase BTC-USD 1-minute candle opening at 16:00:00 UTC on Dec 29, 2026 is at or above $50,000. An exact tie is YES.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/BTC-USD"
+    },
+    {
+      "id": "eth-ge-1500-dec15",
+      "category": "crypto",
+      "tag": "Price",
+      "question": "Will ETH be at or above $1,500 at 16:00 UTC on Dec 15, 2026?",
+      "close_utc": "2026-12-15T16:00:00Z",
+      "yes": 31,
+      "volume": 1600000,
+      "rules": "YES if the Coinbase ETH-USD 1-minute candle opening at 16:00:00 UTC on Dec 15, 2026 is at or above $1,500. An exact tie is YES.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/ETH-USD"
+    },
+    {
+      "id": "sol-ge-60-dec15",
+      "category": "crypto",
+      "tag": "Price",
+      "question": "Will SOL be at or above $60 at 16:00 UTC on Dec 15, 2026?",
+      "close_utc": "2026-12-15T16:00:00Z",
+      "yes": 47,
+      "volume": 740000,
+      "rules": "YES if the Coinbase SOL-USD 1-minute candle opening at 16:00:00 UTC on Dec 15, 2026 is at or above $60. An exact tie is YES.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/SOL-USD"
+    },
+    {
+      "id": "hype-ge-60-dec22",
+      "category": "crypto",
+      "tag": "Price",
+      "question": "Will HYPE be at or above $60 at 16:00 UTC on Dec 22, 2026?",
+      "close_utc": "2026-12-22T16:00:00Z",
+      "yes": 41,
+      "volume": 890000,
+      "rules": "YES if the Coinbase HYPE-USD 1-minute candle opening at 16:00:00 UTC on Dec 22, 2026 is at or above $60. An exact tie is YES.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/HYPE-USD"
+    },
+    {
+      "id": "fed-hike-dec",
+      "category": "macro",
+      "tag": "Rates",
+      "question": "Will the Fed hike at the December 2026 meeting?",
+      "close_utc": "2026-12-09T19:00:00Z",
+      "yes": 62,
+      "volume": 1250000,
+      "rules": "YES if the FOMC raises the target range at the December 2026 meeting. A hold or a cut is NO.",
+      "source": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+    },
+    {
+      "id": "cpi-nov-mom",
+      "category": "macro",
+      "tag": "Inflation",
+      "question": "Will November 2026 CPI be at or above 0.3% month over month?",
+      "close_utc": "2026-12-10T13:30:00Z",
+      "yes": 22,
+      "volume": 640000,
+      "rules": "YES if the BLS seasonally adjusted CPI-U percent change for November 2026 is at or above 0.3. An exact 0.3 print is YES.",
+      "source": "https://www.bls.gov/cpi/"
+    },
+    {
+      "id": "arsenal-beat-real-madrid",
+      "category": "sports",
+      "tag": "Match",
+      "question": "Will Arsenal beat Real Madrid in the Champions League on Dec 9?",
+      "close_utc": "2026-12-09T20:00:00Z",
+      "yes": 44.5,
+      "volume": 3100000,
+      "rules": "YES if Arsenal win after 90 minutes plus stoppage. A draw or a Real Madrid win is NO.",
+      "source": "https://www.uefa.com/uefachampionsleague/"
+    },
+    {
+      "id": "liverpool-beat-porto",
+      "category": "sports",
+      "tag": "Match",
+      "question": "Will Liverpool beat FC Porto in the Champions League on Dec 9?",
+      "close_utc": "2026-12-09T20:00:00Z",
+      "yes": 65.5,
+      "volume": 1800000,
+      "rules": "YES if Liverpool win after 90 minutes plus stoppage. A draw or a Porto win is NO.",
+      "source": "https://www.uefa.com/uefachampionsleague/"
+    },
+    {
+      "id": "fury-beat-joshua",
+      "category": "sports",
+      "tag": "Fight",
+      "question": "Will Tyson Fury beat Anthony Joshua on Dec 11?",
+      "close_utc": "2026-12-11T23:00:00Z",
+      "yes": 60.5,
+      "volume": 4200000,
+      "rules": "YES if Fury wins by KO, TKO, RTD, DQ, or decision. A Joshua win is NO. A draw or no-contest voids the market.",
+      "source": "https://www.matchroomboxing.com/events/fury-vs-joshua/"
+    },
+    {
+      "id": "arsenal-beat-bournemouth",
+      "category": "sports",
+      "tag": "Match",
+      "question": "Will Arsenal beat Bournemouth in the Premier League on Dec 13?",
+      "close_utc": "2026-12-13T14:00:00Z",
+      "yes": 60.5,
+      "volume": 960000,
+      "rules": "YES if Arsenal win after 90 minutes plus stoppage. A draw or a Bournemouth win is NO.",
+      "source": "https://www.premierleague.com/en/matches"
+    },
+    {
+      "id": "vikings-beat-patriots",
+      "category": "sports",
+      "tag": "Match",
+      "question": "Will the Vikings beat the Patriots on Thursday Night Football, Dec 10?",
+      "close_utc": "2026-12-11T01:15:00Z",
+      "yes": 68,
+      "volume": 2100000,
+      "rules": "YES if the Minnesota Vikings win in regulation or overtime. A Patriots win is NO. A tie voids the market.",
+      "source": "https://www.nfl.com/schedules/2026/by-week/week-14"
+    },
+    {
+      "id": "49ers-beat-chargers",
+      "category": "sports",
+      "tag": "Match",
+      "question": "Will the 49ers beat the Chargers on Thursday Night Football, Dec 17?",
+      "close_utc": "2026-12-18T01:15:00Z",
+      "yes": 44,
+      "volume": 1500000,
+      "rules": "YES if the San Francisco 49ers win in regulation or overtime. A Chargers win is NO. A tie voids the market.",
+      "source": "https://www.nfl.com/schedules/2026/by-week/week-15"
+    },
+    {
+      "id": "indiana-beat-byu-cfp",
+      "category": "sports",
+      "tag": "Match",
+      "question": "Will Indiana beat BYU in the College Football Playoff first round on Dec 18?",
+      "close_utc": "2026-12-19T01:00:00Z",
+      "yes": 47,
+      "volume": 640000,
+      "rules": "YES if Indiana wins in regulation or overtime. A BYU win is NO.",
+      "source": "https://collegefootballplayoff.com"
+    },
+    {
+      "id": "gta-vi-goty",
+      "category": "culture",
+      "tag": "Awards",
+      "question": "Will GTA VI win Game of the Year at The Game Awards?",
+      "close_utc": "2026-12-11T01:30:00Z",
+      "yes": 72,
+      "volume": 870000,
+      "rules": "YES if Grand Theft Auto VI is named Game of the Year at The Game Awards 2026. Any other winner is NO.",
+      "source": "https://thegameawards.com/"
+    }
+  ]
+}

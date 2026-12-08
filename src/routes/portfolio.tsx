@@ -5,6 +5,8 @@ import { erc20Abi } from "viem";
 import { Shell } from "@/components/shell";
 import { useCatalog } from "@/lib/catalog";
 import { COLLATERAL_SYMBOL, quoteAddress } from "@/lib/chains";
+import { demoMode } from "@/lib/demo";
+import { useDemoBook } from "@/lib/demo-book";
 import { money } from "@/lib/markets";
 import { RedeemButton } from "@/components/chain-ticket";
 
@@ -28,6 +30,7 @@ function PortfolioPage() {
 
 function Book() {
   const catalog = useCatalog();
+  const demoCash = useDemoBook((s) => s.cash);
   const { address, isConnected } = useAccount();
   const balance = useReadContract({
     address: quoteAddress || undefined,
@@ -42,18 +45,19 @@ function Book() {
       .filter((o) => (o.shares ?? 0n) > 0n)
       .map((o) => ({ market: m, outcome: o })),
   );
-  const available = balance.data != null ? Number(formatUnits(balance.data, 6)) : null;
+  const available = demoMode ? demoCash : balance.data != null ? Number(formatUnits(balance.data, 6)) : null;
+  const signedIn = demoMode || isConnected;
 
   return (
     <div>
       <h1 className="text-3xl font-semibold">Portfolio</h1>
-      <p className="mt-1 text-sm text-muted">Positions are read from the exchange. Nothing here is a paper balance.</p>
+      <p className="mt-1 text-sm text-muted">Your positions.</p>
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         <Stat k="Available" v={available == null ? "—" : money(available, 2)} />
-        <Stat k="Open positions" v={isConnected ? String(rows.length) : "—"} />
+        <Stat k="Open positions" v={signedIn ? String(rows.length) : "—"} />
         <Stat k="Collateral" v={COLLATERAL_SYMBOL} />
       </div>
-      {!isConnected ? (
+      {!signedIn ? (
         <div className="mt-8 rounded-xl border border-line px-4 py-12 text-center">
           <p className="text-lg font-semibold">Connect wallet</p>
           <p className="mt-2 text-sm text-muted">Positions show up after you connect the wallet that holds them.</p>

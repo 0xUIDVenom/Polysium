@@ -6,6 +6,8 @@ import { CATEGORIES, categoryLabel } from "@/lib/markets";
 import { activeChain, COLLATERAL_SYMBOL } from "@/lib/chains";
 import { CatalogProvider, useCatalog } from "@/lib/catalog";
 import { useConnectDialog } from "@/lib/connect";
+import { demoMode } from "@/lib/demo";
+import { useDemoBook } from "@/lib/demo-book";
 import { namedWallets } from "@/lib/wagmi";
 import { Mark } from "@/components/mark";
 import { CategoryIcon } from "@/components/asset-icon";
@@ -58,6 +60,9 @@ function Frame({ children }: { children: ReactNode }) {
             <Mark className="mark-glow size-7" title="Polysium" />
             <span className="hidden font-semibold sm:inline">Polysium</span>
             <span className="rounded-md bg-[#7B8BFA]/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#c5ceff] uppercase">Beta</span>
+            {demoMode ? (
+              <span className="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase">Demo</span>
+            ) : null}
           </Link>
           <nav className="ml-2 hidden items-center gap-1 md:flex" aria-label="Primary">
             <Link to="/" className={`px-2 py-2 text-sm font-semibold ${path === "/" ? "text-fg" : "text-muted"}`}>Markets</Link>
@@ -387,6 +392,17 @@ function ConnectCard({ onClose }: { onClose: () => void }) {
         <p className="mt-2 text-sm text-muted">
           {activeChain.name} · chain {activeChain.id}. Gas is HYPE. Collateral is {COLLATERAL_SYMBOL}.
         </p>
+        {demoMode ? (
+          <button
+            className="mt-5 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink"
+            onClick={() => {
+              useDemoBook.getState().enter();
+              onClose();
+            }}
+          >
+            Continue in demo
+          </button>
+        ) : null}
         <div className="mt-5 space-y-2">
           {namedWallets.map((wallet) => {
             const connector = connectors.find((item) => item.id === wallet.id);

@@ -4,6 +4,7 @@ import { Shell } from "@/components/shell";
 import { TradeTicket } from "@/components/trade";
 import { RedeemButton } from "@/components/chain-ticket";
 import { categoryLabel, compactUsd } from "@/lib/markets";
+import { Spark } from "@/components/spark";
 import { useCatalog } from "@/lib/catalog";
 
 export const Route = createFileRoute("/market/$id")({
@@ -77,6 +78,14 @@ function MarketBody({ id }: { id: string }) {
           {market.settled ? <span className="ml-2">Settled</span> : null}
         </p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{market.title}</h1>
+        {(() => {
+          const selected = market.outcomes.find((item) => item.id === outcomeId) ?? market.outcomes[0];
+          return selected && selected.history.length > 8 ? (
+            <div className="mt-4 overflow-hidden rounded-xl border border-line bg-surface">
+              <Spark data={selected.history} tone="up" height={220} />
+            </div>
+          ) : null;
+        })()}
         <ul className="mt-6 space-y-3">
           {market.outcomes.map((o, index) => {
             const won = market.settled && index === market.winner;
