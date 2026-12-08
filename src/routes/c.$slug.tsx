@@ -42,11 +42,7 @@ function CategoryBody({ slug }: { slug: string }) {
       ) : null}
       {catalog.status === "unconfigured" ? (
         <p className="mt-8 text-sm text-muted">
-          Markets open soon. Follow{" "}
-          <a className="underline" href="https://x.com/0xPolysium">
-            @0xPolysium
-          </a>{" "}
-          on X.
+          Launching soon.
         </p>
       ) : null}
       {list.length === 0 && catalog.status === "ready" ? (

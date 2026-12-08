@@ -140,6 +140,32 @@ function authPopupPlugin(): Plugin {
   };
 }
 
+/** Drop demo catalogs and the social seed unless VITE_DEMO=true. */
+function stripDemoDataPlugin(): Plugin {
+  const demoOn = process.env.VITE_DEMO === "true";
+  return {
+    name: "strip-demo-data",
+    enforce: "pre",
+    resolveId(source) {
+      if (demoOn) return null;
+      if (source.includes("social/demo-seed")) return "\0demo-seed-stub";
+      if (source.includes("launch-catalog.json") || source.includes("data/markets.json")) return "\0demo-catalog-stub";
+      return null;
+    },
+    load(id) {
+      if (id === "\0demo-catalog-stub") return "export default { markets: [] };\n";
+      if (id === "\0demo-seed-stub") {
+        return [
+          "export function demoSocialSeed(){return {profiles:[],calls:[],comments:[],trades:[],notifications:[],you:{address:'0x0000000000000000000000000000000000000000',handle:'',bio:'',followers:0,following:0,joined:0}};}",
+          "export function profileBy(){return undefined;}",
+          "",
+        ].join("\n");
+      }
+      return null;
+    },
+  };
+}
+
 // `0.0.0.0:8080` is the live-preview contract — don't change host/port.
 // The dev server starts once `src/router.tsx` and `src/routes/` exist — see
 // AGENTS.md § "First scaffold".
@@ -156,6 +182,7 @@ export default defineConfig(({ command, isPreview }) => ({
   },
   resolve: { tsconfigPaths: true },
   plugins: [
+    stripDemoDataPlugin(),
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.
     authPopupPlugin(),

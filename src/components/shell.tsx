@@ -92,6 +92,7 @@ function Frame({ children }: { children: ReactNode }) {
           </Link>
           <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
             <Link to="/" className={`px-2 py-2 text-sm font-semibold ${path === "/" ? "nav-underline" : "text-muted"}`}>Predict</Link>
+            <Link to="/docs" className={`px-2 py-2 text-sm font-semibold ${path === "/docs" ? "nav-underline" : "text-muted"}`}>Docs</Link>
             <Link to="/invest" className="px-2 py-2 text-sm font-semibold text-muted">Perps</Link>
             <Link to="/feed" className={`px-2 py-2 text-sm font-semibold ${path === "/feed" ? "nav-underline" : "text-muted"}`}>Feed</Link>
             <Link to="/leaderboard" className={`px-2 py-2 text-sm font-semibold ${path === "/leaderboard" ? "nav-underline" : "text-muted"}`}>Leaderboard</Link>
@@ -150,9 +151,11 @@ function Frame({ children }: { children: ReactNode }) {
                     <Link to="/portfolio" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
                       Portfolio
                     </Link>
-                    <Link to="/profile/$address" params={{ address: "demo-you" }} className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
-                      Profile
-                    </Link>
+                    {import.meta.env.VITE_DEMO === "true" ? (
+                      <Link to="/profile/$address" params={{ address: "demo-you" }} className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
+                        Profile
+                      </Link>
+                    ) : null}
                     <Link to="/leaderboard" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
                       Leaderboard
                     </Link>
@@ -281,7 +284,7 @@ function Frame({ children }: { children: ReactNode }) {
         <button className="text-xs font-semibold text-muted" onClick={() => searchRef.current?.focus()}>Search</button>
         <Link to="/feed" className="grid place-items-center text-xs font-semibold text-muted">Feed</Link>
         <Link to="/leaderboard" className="grid place-items-center text-xs font-semibold text-muted">Board</Link>
-        {demoMode ? (
+        {import.meta.env.VITE_DEMO === "true" ? (
           <Link to="/profile/$address" params={{ address: "demo-you" }} className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
         ) : (
           <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>

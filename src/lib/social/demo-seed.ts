@@ -1,6 +1,9 @@
 import { buildDemoMarkets, priceHistory } from "@/lib/demo";
 import { DEMO_YOU, type Address, type Call, type Comment, type Notification, type Profile, type TradeEvt } from "@/lib/social/types";
 
+/** Present only in demo bundles. A non-demo build must not contain this string. */
+export const DEMO_BUNDLE_MARKER = "polysium-demo-seed-marker-v1";
+
 const HANDLES = [
   "vega", "thetaqueen", "hlwhale", "0xbrr", "kinetiqmaxi", "elysian", "oddsgoblin", "basisbro",
   "gammaray", "fadethecrowd", "nocoiner_nomore", "sigmaseer", "bayesbaddie", "macro_mo", "courtside",
