@@ -13,6 +13,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --legacy-peer-deps
       - run: VITE_DEMO=false VITE_CHAIN=mainnet npm run build
       - run: node scripts/check-demo-bundle.mjs
