@@ -1,6 +1,8 @@
 # Signer operations
 
-Three processes sign HIP-4 mids for the price feed. Each process holds one key. A trade needs 2 of the 3 signatures. The feed checks the EIP-712 type `Quote` (market id, price in basis points, observed time, nonce, epoch). That is the price message.
+This service is not used by the current app. This launch does not trade against a vault or a fee collector, and the trading fee is 0. The notes below are for a later price feed. Do not point production traffic here.
+
+Three processes sign HIP-4 mids for a price feed that is not deployed. Each process holds one key. A trade needs 2 of the 3 signatures. The feed checks the EIP-712 type `Quote` (market id, price in basis points, observed time, nonce, epoch). That is the price message.
 
 Nothing in this service broadcasts a transaction.
 
