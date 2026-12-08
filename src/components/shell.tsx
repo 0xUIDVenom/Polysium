@@ -3,7 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Menu, Search, X } from "lucide-react";
 import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
 import { CATEGORIES, categoryLabel } from "@/lib/markets";
-import { activeChain, COLLATERAL_SYMBOL } from "@/lib/chains";
+import { activeChain, COLLATERAL_SYMBOL, mainnetBeta } from "@/lib/chains";
 import { CatalogProvider, useCatalog } from "@/lib/catalog";
 import { useConnectDialog } from "@/lib/connect";
 import { demoMode } from "@/lib/demo";
@@ -55,6 +55,11 @@ function Frame({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-bg text-fg pb-16 md:pb-0">
+      {mainnetBeta ? (
+        <div className="border-b border-line bg-surface px-4 py-2 text-center text-xs font-semibold text-fg">
+          Mainnet beta, low caps
+        </div>
+      ) : null}
       <header className="sticky top-0 z-40 border-b border-line bg-bg/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
           <button

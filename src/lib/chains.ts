@@ -1,4 +1,5 @@
 import { defineChain } from "viem";
+import deployed from "../../public/deployments/99901.json";
 
 /**
  * Kinetiq Elysium. Do not import `elysiumTestnet` from `viem/chains`:
@@ -39,9 +40,15 @@ function addr(name: string): `0x${string}` | "" {
 export const chainTarget = ((import.meta.env.VITE_CHAIN as string | undefined) ?? "testnet").toLowerCase();
 export const activeChain = chainTarget === "mainnet" ? elysium : elysiumTestnet;
 
-export const exchangeAddress = addr("VITE_EXCHANGE_ADDRESS");
-export const quoteAddress = addr("VITE_QUOTE_ADDRESS");
+function deployedAddr(value: string): `0x${string}` | "" {
+  return /^0x[a-fA-F0-9]{40}$/.test(value) ? (value as `0x${string}`) : "";
+}
+
+export const exchangeAddress = addr("VITE_EXCHANGE_ADDRESS") || (chainTarget === "mainnet" ? deployedAddr(deployed.exchange) : "");
+export const quoteAddress = addr("VITE_QUOTE_ADDRESS") || (chainTarget === "mainnet" ? deployedAddr(deployed.quote) : "");
 export const exchangeConfigured = Boolean(exchangeAddress && quoteAddress);
+export const mainnetBeta =
+  chainTarget === "mainnet" && String(import.meta.env.VITE_MAINNET_BETA ?? "true").toLowerCase() !== "false";
 
 export const rpcUrl =
   (import.meta.env.VITE_ELYSIUM_RPC_URL as string | undefined)?.trim() ||
@@ -54,5 +61,6 @@ export const walletConnectProjectId =
 export const COLLATERAL_SYMBOL = (import.meta.env.VITE_COLLATERAL_SYMBOL as string | undefined)?.trim() || "pUSD";
 export const COLLATERAL_DECIMALS = 6;
 
-const deployRaw = (import.meta.env.VITE_DEPLOY_BLOCK as string | undefined)?.trim() || "0";
-export const deployBlock = /^\d+$/.test(deployRaw) ? BigInt(deployRaw) : 0n;
+const deployRaw = (import.meta.env.VITE_DEPLOY_BLOCK as string | undefined)?.trim() || "";
+const fileBlock = chainTarget === "mainnet" ? String(deployed.deployBlock ?? "0") : "0";
+export const deployBlock = /^\d+$/.test(deployRaw) ? BigInt(deployRaw) : /^\d+$/.test(fileBlock) ? BigInt(fileBlock) : 0n;
