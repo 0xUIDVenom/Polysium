@@ -8,9 +8,9 @@ export function CategoryIcon({ slug, className = "size-4" }: { slug: string; cla
 
 export function AssetIcon({ market, className = "size-8" }: { market: Market; className?: string }) {
   const icon = marketIcon(market);
-  const frame = `${className} shrink-0 rounded-lg`;
+  const frame = `${className} shrink-0 rounded-lg ${market.iconMono ? "brightness-0 invert" : ""}`;
   if (icon.crop) {
     return <img src={icon.src} alt="" className={`${frame} object-cover object-left`} />;
   }
-  return <img src={icon.src} alt="" className={frame} />;
+  return <img src={icon.src} alt="" className={`${frame} object-cover`} />;
 }

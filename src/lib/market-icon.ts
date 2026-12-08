@@ -51,10 +51,17 @@ export function assetKey(blob: string): AssetKey | null {
   return null;
 }
 
-export function marketIcon(market: { id: string; title: string; tag: string; category: string }): {
+export function marketIcon(market: {
+  id: string;
+  title: string;
+  tag: string;
+  category: string;
+  image?: string;
+}): {
   src: string;
   crop: boolean;
 } {
+  if (market.image && market.image.startsWith("/icons/")) return { src: market.image, crop: false };
   const blob = `${market.id} ${market.title} ${market.tag} ${market.category}`.toLowerCase();
   const key = assetKey(blob);
   if (key) return { src: `/icons/assets/${key}.svg`, crop: key === "elysium" };

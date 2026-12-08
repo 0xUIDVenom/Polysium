@@ -16,6 +16,12 @@ export type LaunchMarket = {
   spot?: number;
   target?: number;
   windowMin?: number;
+  /** Local icon path under /icons. */
+  icon?: string;
+  /** Simple Icons are black; invert them on the dark cards. */
+  iconMono?: boolean;
+  /** Compliance note. Banned topics and private-life markets are not shown. */
+  flag?: string | null;
 };
 
 export type DemoEnv = {
@@ -71,8 +77,14 @@ function closes(iso: string) {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
+export function isHiddenCatalogFlag(flag?: string | null): boolean {
+  const text = (flag ?? "").toLowerCase();
+  return text.includes("banned") || text.includes("private life") || text.includes("private-individual");
+}
+
 export function pickCatalogRows(full: LaunchMarket[] | undefined, launchRows: LaunchMarket[]): LaunchMarket[] {
-  return full && full.length > 0 ? full : launchRows;
+  const rows = full && full.length > 0 ? full : launchRows;
+  return rows.filter((row) => !isHiddenCatalogFlag(row.flag));
 }
 
 export function buildDemoMarkets(now = Date.now(), rows: LaunchMarket[] = catalog.markets as LaunchMarket[]): Market[] {
@@ -106,7 +118,8 @@ export function buildDemoMarkets(now = Date.now(), rows: LaunchMarket[] = catalo
       tag: row.tag,
       volume: row.volume,
       closes: closes(row.close_utc),
-      image: "",
+      image: row.icon ?? "",
+      iconMono: row.iconMono,
       live: layout === "updown" || (end - now < 3 * 86400000 && end > now),
       hot: row.volume >= 1_500_000,
       kind: "event",

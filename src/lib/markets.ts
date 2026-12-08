@@ -18,6 +18,7 @@ export type Market = {
   volume: number;
   closes: string;
   image: string;
+  iconMono?: boolean;
   live?: boolean;
   hot?: boolean;
   kind: "event" | "perp";

@@ -56,6 +56,12 @@ describe("catalog file", () => {
     assert.equal(pickCatalogRows(full, launch)[0].id, "full");
     assert.equal(pickCatalogRows([], launch)[0].id, "launch");
     assert.equal(pickCatalogRows(undefined, launch)[0].id, "launch");
+    const flagged = [
+      { id: "ok", flag: "compliance: elections held until counsel" },
+      { id: "war", flag: "compliance: BANNED topic (violence/war/military action)" },
+      { id: "life", flag: "concerns a public figure's private life" },
+    ] as never;
+    assert.deepEqual(pickCatalogRows(flagged, launch).map((row) => row.id), ["ok"]);
   });
 
   it("gives every launch market a real icon, including HYPE", () => {
