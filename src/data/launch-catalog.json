@@ -164,6 +164,102 @@
       "volume": 870000,
       "rules": "YES if Grand Theft Auto VI is named Game of the Year at The Game Awards 2026. Any other winner is NO.",
       "source": "https://thegameawards.com/"
+    },
+    {
+      "id": "arsenal-real-madrid",
+      "category": "sports",
+      "tag": "UCL",
+      "layout": "sports",
+      "question": "Arsenal vs Real Madrid",
+      "close_utc": "2026-12-09T20:00:00Z",
+      "yes": 44.5,
+      "volume": 3100000,
+      "rules": "90 minutes plus stoppage. Extra time is a separate market.",
+      "source": "https://www.uefa.com/uefachampionsleague/",
+      "outcomes": [
+        { "name": "Arsenal", "price": 44.5 },
+        { "name": "Draw", "price": 26 },
+        { "name": "Real Madrid", "price": 29.5 }
+      ]
+    },
+    {
+      "id": "fed-dec-decision",
+      "category": "macro",
+      "tag": "Rates",
+      "layout": "multi",
+      "question": "Fed decision in December?",
+      "close_utc": "2026-12-09T19:00:00Z",
+      "yes": 58,
+      "volume": 2600000,
+      "rules": "Settles to the FOMC move in the target range at the December 2026 meeting. Exactly one outcome.",
+      "source": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+      "outcomes": [
+        { "name": "Cut 50bps or more", "price": 2 },
+        { "name": "Cut 25bps", "price": 8 },
+        { "name": "No change", "price": 27 },
+        { "name": "Hike 25bps", "price": 58 },
+        { "name": "Hike 50bps or more", "price": 5 }
+      ]
+    },
+    {
+      "id": "btc-up-5m",
+      "category": "crypto",
+      "tag": "UpDown",
+      "layout": "updown",
+      "question": "BTC up or down, 5 minutes",
+      "close_utc": "2026-12-08T18:20:00Z",
+      "yes": 51,
+      "volume": 420000,
+      "rules": "UP if the price at the end of the 5-minute window is greater than or equal to the price at the start.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/BTC-USD",
+      "spot": 47506.73,
+      "target": 47480,
+      "windowMin": 5
+    },
+    {
+      "id": "eth-up-5m",
+      "category": "crypto",
+      "tag": "UpDown",
+      "layout": "updown",
+      "question": "ETH up or down, 5 minutes",
+      "close_utc": "2026-12-08T18:20:00Z",
+      "yes": 48,
+      "volume": 180000,
+      "rules": "UP if the price at the end of the 5-minute window is greater than or equal to the price at the start.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/ETH-USD",
+      "spot": 1423.7,
+      "target": 1421,
+      "windowMin": 5
+    },
+    {
+      "id": "sol-up-5m",
+      "category": "crypto",
+      "tag": "UpDown",
+      "layout": "updown",
+      "question": "SOL up or down, 5 minutes",
+      "close_utc": "2026-12-08T18:20:00Z",
+      "yes": 46,
+      "volume": 96000,
+      "rules": "UP if the price at the end of the 5-minute window is greater than or equal to the price at the start.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/SOL-USD",
+      "spot": 59.84,
+      "target": 59.7,
+      "windowMin": 5
+    },
+    {
+      "id": "hype-up-5m",
+      "category": "crypto",
+      "tag": "UpDown",
+      "layout": "updown",
+      "question": "HYPE up or down, 5 minutes",
+      "close_utc": "2026-12-08T18:20:00Z",
+      "yes": 53,
+      "volume": 74000,
+      "rules": "UP if the price at the end of the 5-minute window is greater than or equal to the price at the start.",
+      "source": "https://www.coinbase.com/advanced-trade/spot/HYPE-USD",
+      "spot": 58.5,
+      "target": 58.2,
+      "windowMin": 5
     }
   ]
 }

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronDown, Menu, Search, X } from "lucide-react";
+import { ChevronDown, CircleHelp, Menu, Search, X } from "lucide-react";
 import { useAccount, useConnect, useConnectors, useDisconnect, useSwitchChain } from "wagmi";
 import { CATEGORIES, categoryLabel } from "@/lib/markets";
 import { activeChain, COLLATERAL_SYMBOL } from "@/lib/chains";
@@ -40,15 +40,23 @@ function Frame({ children }: { children: ReactNode }) {
   const hits = useMemo(() => catalog.search(q), [catalog, q]);
   const wrongNetwork = isConnected && chainId !== activeChain.id;
   const explorer = activeChain.blockExplorers.default.url;
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (event.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA") {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="min-h-screen bg-bg text-fg pb-16 md:pb-0">
-      <div className="bg-primary px-4 py-2 text-center text-xs font-semibold text-primary-ink">
-        Polysium is in beta on Elysium. Contracts are unaudited; deposits are capped.{" "}
-        <Link to="/docs" className="underline">Docs</Link>
-      </div>
       <header className="sticky top-0 z-40 border-b border-line bg-bg/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4">
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
           <button
             className="grid size-10 place-items-center rounded-full md:hidden"
             onClick={() => setNav((v) => !v)}
@@ -64,23 +72,21 @@ function Frame({ children }: { children: ReactNode }) {
               <span className="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase">Demo</span>
             ) : null}
           </Link>
-          <nav className="ml-2 hidden items-center gap-1 md:flex" aria-label="Primary">
-            <Link to="/" className={`px-2 py-2 text-sm font-semibold ${path === "/" ? "text-fg" : "text-muted"}`}>Markets</Link>
-            <Link to="/portfolio" className={`px-2 py-2 text-sm font-semibold ${path.startsWith("/portfolio") ? "text-fg" : "text-muted"}`}>Portfolio</Link>
-            <Link to="/invest" className="px-2 py-2 text-sm font-semibold text-muted">Perps <span className="ml-1 rounded bg-surface-2 px-1 py-0.5 text-[10px]">Soon</span></Link>
-            <Link to="/combos" className="px-2 py-2 text-sm font-semibold text-muted">Combos <span className="ml-1 rounded bg-surface-2 px-1 py-0.5 text-[10px]">Soon</span></Link>
-            <Link to="/pro" className="px-2 py-2 text-sm font-semibold text-muted">Pro <span className="ml-1 rounded bg-surface-2 px-1 py-0.5 text-[10px]">Soon</span></Link>
-            <Link to="/docs" className="px-2 py-2 text-sm font-semibold text-muted">Docs</Link>
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
+            <Link to="/" className={`px-2 py-2 text-sm font-semibold ${path === "/" ? "nav-underline" : "text-muted"}`}>Predict</Link>
+            <Link to="/invest" className="px-2 py-2 text-sm font-semibold text-muted">Perps</Link>
           </nav>
-          <div className="relative ml-auto hidden min-w-0 flex-1 md:block md:max-w-md">
+          <div className="relative mx-auto hidden min-w-0 max-w-xl flex-1 md:block">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
             <input
+              ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search markets"
               suppressHydrationWarning
-              className="h-10 w-full rounded-xl border border-line bg-surface pr-4 pl-10 text-sm outline-none placeholder:text-faint focus:border-primary"
+              className="h-10 w-full rounded-full border border-line bg-surface pr-10 pl-10 text-sm outline-none placeholder:text-faint focus:border-primary"
             />
+            <kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-faint">/</kbd>
             {q && hits.length > 0 ? <Hits hits={hits} onPick={() => setQ("")} /> : null}
           </div>
           <div className="ml-auto flex items-center gap-2 md:ml-3">
@@ -133,29 +139,17 @@ function Frame({ children }: { children: ReactNode }) {
                 Connect
               </button>
             )}
+            <Link to="/docs" aria-label="Help" className="grid size-10 place-items-center text-muted hover:text-fg">
+              <CircleHelp className="size-4" />
+            </Link>
           </div>
         </div>
-        <div className="no-scrollbar mx-auto hidden max-w-7xl items-center gap-1 overflow-x-auto px-4 pb-2 md:flex">
+        <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4">
           <div className="flex w-max items-center gap-1 pr-6">
-            {primaryLinks.map((l) =>
-              l.to === "/" ? (
-                <Link key={l.label} to="/" className="shrink-0 px-2 py-2 text-sm font-medium text-fg">
-                  {l.label}
-                </Link>
-              ) : (
-                <Link
-                  key={l.label}
-                  to="/c/$slug"
-                  params={{ slug: l.slug! }}
-                  className="inline-flex shrink-0 items-center gap-1 px-2 py-2 text-sm text-muted hover:text-fg"
-                >
-                  {l.label}
-                  {l.badge ? (
-                    <span className="rounded-md bg-primary px-1.5 py-0.5 text-xs font-semibold text-primary-ink">{l.badge}</span>
-                  ) : null}
-                </Link>
-              ),
-            )}
+            <Link to="/" className={`shrink-0 px-2 py-2 text-sm ${path === "/" ? "nav-underline font-semibold" : "text-muted"}`}>Trending</Link>
+            <Link to="/combos" className="shrink-0 px-2 py-2 text-sm text-muted">Combos</Link>
+            <Link to="/c/$slug" params={{ slug: "live" }} className="shrink-0 px-2 py-2 text-sm text-muted">Breaking</Link>
+            <Link to="/c/$slug" params={{ slug: "trending" }} className="shrink-0 px-2 py-2 text-sm text-muted">New</Link>
             <span className="mx-2 h-4 w-px shrink-0 bg-line" />
             {CATEGORIES.filter((c) => !["trending", "live", "mentions", "climate", "commodities"].includes(c.slug)).map((c) => (
               <Link
@@ -247,26 +241,7 @@ function Frame({ children }: { children: ReactNode }) {
           </div>
         ) : null}
       </header>
-      <div className="border-b border-line bg-surface/60">
-        <p className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-xs text-muted">
-          {catalog.status === "unconfigured" ? (
-            <span>
-              Markets open soon. Follow{" "}
-              <a className="underline" href="https://x.com/0xPolysium" target="_blank" rel="noreferrer">
-                @0xPolysium
-              </a>{" "}
-              on X.
-            </span>
-          ) : catalog.status === "error" ? (
-            <span>Couldn't load markets. Retry from the board.</span>
-          ) : (
-            <span>
-              {activeChain.name} · chain {activeChain.id} · {COLLATERAL_SYMBOL} · HYPE gas
-            </span>
-          )}
-        </p>
-      </div>
-      <main className="mx-auto min-w-0 max-w-7xl px-4 py-5">{children}</main>
+      <main className="mx-auto min-w-0 max-w-7xl px-4 py-4">{children}</main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-bg/95 px-1 py-2 backdrop-blur md:hidden">
         <Link to="/" className="grid place-items-center text-xs font-semibold text-muted">Markets</Link>
         <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Portfolio</Link>

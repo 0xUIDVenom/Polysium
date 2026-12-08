@@ -77,7 +77,7 @@ export function DemoTicket({
           <button
             key={item.id}
             onClick={() => onOutcome?.(item.id)}
-            className={`h-11 rounded-lg text-sm font-semibold ${item.id === outcome?.id ? "bg-primary text-primary-ink" : "bg-surface-2 text-muted"}`}
+            className={`btn-chip h-11 text-sm font-semibold ${item.id === outcome?.id ? (index === 0 || item.name === "Yes" || item.name === "Up" ? "bg-yes text-yes-fg" : "bg-no text-no-fg") : "bg-surface-2 text-muted"}`}
           >
             {item.name} {item.price < 10 ? item.price.toFixed(1) : Math.round(item.price)}¢
           </button>
@@ -100,7 +100,7 @@ export function DemoTicket({
           <button
             key={chip}
             onClick={() => setAmount(String((Number(amount) || 0) + chip))}
-            className="h-8 flex-1 rounded-lg bg-surface-2 text-xs font-semibold text-muted"
+            className="btn-chip h-8 flex-1 bg-surface-2 text-xs font-semibold text-muted"
           >
             +{chip}
           </button>
@@ -111,7 +111,7 @@ export function DemoTicket({
         onClick={submit}
         className="mt-4 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink disabled:opacity-50"
       >
-        {label}
+        {entered ? "Trade" : label}
       </button>
     </aside>
   );

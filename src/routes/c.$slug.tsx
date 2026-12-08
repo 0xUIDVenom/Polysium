@@ -1,6 +1,6 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
-import { MarketCard } from "@/components/bits";
+import { DenseCard } from "@/components/board";
 import { categoryLabel, CATEGORIES } from "@/lib/markets";
 import { useCatalog } from "@/lib/catalog";
 
@@ -55,7 +55,7 @@ function CategoryBody({ slug }: { slug: string }) {
       ) : (
         <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {list.map((m) => (
-            <MarketCard key={m.id} market={m} />
+            <DenseCard key={m.id} market={m} />
           ))}
         </div>
       )}

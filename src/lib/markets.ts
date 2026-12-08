@@ -30,6 +30,10 @@ export type Market = {
   voided?: boolean;
   winner?: number;
   resolutionSource?: string;
+  layout?: "binary" | "multi" | "sports" | "updown";
+  spot?: number;
+  target?: number;
+  windowMin?: number;
 };
 
 export const CATEGORIES: { slug: string; label: string }[] = [

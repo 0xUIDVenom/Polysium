@@ -15,18 +15,19 @@ describe("resolveDemo", () => {
 
 describe("buildDemoMarkets", () => {
   const markets = buildDemoMarkets(NOW);
+  const launch = markets.filter((market) => market.layout === "binary");
 
   it("loads the 15-market launch board", () => {
-    assert.equal(markets.length, 15);
-    const count = (category: string) => markets.filter((market) => market.category === category).length;
+    assert.equal(launch.length, 15);
+    const count = (category: string) => launch.filter((market) => market.category === category).length;
     assert.equal(count("crypto"), 5);
     assert.equal(count("macro"), 2);
     assert.equal(count("sports"), 7);
     assert.equal(count("culture"), 1);
   });
 
-  it("keeps every market open, binary, and priced", () => {
-    for (const market of markets) {
+  it("keeps launch markets open, binary, and priced", () => {
+    for (const market of launch) {
       assert.equal(market.outcomes.length, 2);
       assert.equal(market.settled, false);
       assert.equal(market.voided, false);
@@ -39,6 +40,11 @@ describe("buildDemoMarkets", () => {
       assert.equal(yes.history.length, 32);
       assert.ok(Math.abs(yes.price + no.price - 100) < 0.2);
     }
+  });
+
+  it("adds rolling 5-minute up or down markets", () => {
+    const ids = markets.filter((market) => market.layout === "updown").map((market) => market.id);
+    assert.deepEqual(ids.sort(), ["btc-up-5m", "eth-up-5m", "hype-up-5m", "sol-up-5m"]);
   });
 });
 

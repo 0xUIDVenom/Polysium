@@ -91,7 +91,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     if (query.isError && !query.data) {
       return { ...empty, status: "error" };
     }
-    const list = (query.data ?? []).filter((market) => market.outcomes.length === 2);
+    const list = query.data ?? [];
     return {
       source: "chain",
       status: "ready",

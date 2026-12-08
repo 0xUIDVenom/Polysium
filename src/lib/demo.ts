@@ -11,6 +11,11 @@ export type LaunchMarket = {
   volume: number;
   rules: string;
   source: string;
+  layout?: "binary" | "multi" | "sports" | "updown";
+  outcomes?: { name: string; price: number }[];
+  spot?: number;
+  target?: number;
+  windowMin?: number;
 };
 
 export type DemoEnv = {
@@ -71,10 +76,25 @@ export function buildDemoMarkets(now = Date.now()): Market[] {
     const yes = Math.round(row.yes * 10) / 10;
     const no = Math.round((100 - yes) * 10) / 10;
     const end = Date.parse(row.close_utc);
-    const outcomes: Outcome[] = [
-      { id: `${row.id}:0`, name: "Yes", price: yes, tone: "up", history: priceHistory(`${row.id}:yes`, yes) },
-      { id: `${row.id}:1`, name: "No", price: no, tone: "down", history: priceHistory(`${row.id}:no`, no) },
-    ];
+    const layout = row.layout ?? "binary";
+    const named = row.outcomes?.length
+      ? row.outcomes
+      : layout === "updown"
+        ? [
+            { name: "Up", price: yes },
+            { name: "Down", price: no },
+          ]
+        : [
+            { name: "Yes", price: yes },
+            { name: "No", price: no },
+          ];
+    const outcomes: Outcome[] = named.map((outcome, index) => ({
+      id: `${row.id}:${index}`,
+      name: outcome.name,
+      price: Math.round(outcome.price * 10) / 10,
+      tone: index === 0 ? "up" : index === named.length - 1 ? "down" : "info",
+      history: priceHistory(`${row.id}:${index}`, outcome.price),
+    }));
     return {
       id: row.id,
       title: row.question,
@@ -83,9 +103,13 @@ export function buildDemoMarkets(now = Date.now()): Market[] {
       volume: row.volume,
       closes: closes(row.close_utc),
       image: "",
-      live: end - now < 3 * 86400000 && end > now,
+      live: layout === "updown" || (end - now < 3 * 86400000 && end > now),
       hot: row.volume >= 1_500_000,
       kind: "event",
+      layout,
+      spot: row.spot,
+      target: row.target,
+      windowMin: row.windowMin,
       outcomes,
       blurb: row.rules,
       resolutionSource: row.source,
