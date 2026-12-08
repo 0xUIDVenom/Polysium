@@ -13,10 +13,13 @@ fi
 
 export CONFIRM_MAINNET="${CONFIRM_MAINNET:-polysium-mainnet-99901}"
 export QUOTE_TOKEN="${QUOTE_TOKEN:-0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65}"
-export GLOBAL_CAP="${GLOBAL_CAP:-50000000000}"
-export WALLET_CAP="${WALLET_CAP:-1000000000}"
-export MARKET_CAP="${MARKET_CAP:-5000000000}"
-export SEED="${SEED:-750000000}"
+
+for required in OWNER RESOLVER SEED MARKET_CAP WALLET_CAP GLOBAL_CAP; do
+  if [[ -z "${!required:-}" ]]; then
+    echo "Refusing: $required is required on mainnet. See docs/DEPLOY-MAINNET.md." >&2
+    exit 1
+  fi
+done
 
 RPC="${RPC_URL:-https://rpc.elysium.kinetiq.xyz}"
 VERIFIER_URL="${ELYSIUM_VERIFIER_URL:-https://elysium.kinetiq.xyz/explorer/api}"

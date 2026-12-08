@@ -49,7 +49,7 @@ function DocsPage() {
             Each market is a complete set. Splitting 1 quote token mints one share of every outcome. Merging a full set returns 1 quote token. The price of an outcome is its reserve weight: price_i = (1 / r_i) / sum(1 / r_j). Prices sit between 1% and 99% and sum to 1.
           </p>
           <p className="mt-3">
-            You buy and sell shares against those reserves. A buy or a sell that would move any outcome outside 1¢–99¢ reverts. The smallest buy or split is 1 USDC. After the market's end time, buys and sells stop. Merge and redeem stay open. A pause stops new buys and splits. Sells, merges, and redeems stay open so a position can be closed.
+            You buy and sell shares against those reserves. A buy or a sell that would move any outcome outside 1¢–99¢ reverts. The smallest buy or split is 1 USDC. A near-zero outcome cannot be sold below 1¢ because of that bound, so holders redeem after settle. After the market's end time, buys and sells stop. Merge and redeem stay open. A pause stops new buys and splits. Sells, merges, and redeems stay open so a position can be closed.
           </p>
 
           <h2 id="fees" className="mt-10 text-xl font-semibold text-fg">Fees</h2>
@@ -57,7 +57,7 @@ function DocsPage() {
 
           <h2 id="caps" className="mt-10 text-xl font-semibold text-fg">Caps</h2>
           <p className="mt-3">
-            The deploy script defaults, which the owner can override at deploy, are a $750 seed, a $5,000 cap per market, a $50,000 global cap, and $1,000 per wallet. These are limits, not a balance or a volume figure.
+            On mainnet the owner sets the seed, the per-market cap, the global cap, and the wallet cap in the environment before deploy. The script does not fill those in. They are limits, not a balance or a volume figure.
           </p>
 
           <h2 id="resolution" className="mt-10 text-xl font-semibold text-fg">Resolution</h2>

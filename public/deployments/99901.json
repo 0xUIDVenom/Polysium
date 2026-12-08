@@ -5,7 +5,5 @@
   "feeRecipient": "",
   "resolver": "",
   "owner": "",
-  "globalCap": "2000000000",
-  "walletCap": "100000000",
   "deployBlock": "0"
 }

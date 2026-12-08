@@ -84,6 +84,28 @@ contract CreateMainnetMarkets is Script, StdCheats {
             require(keccak256(bytes(confirm)) == keccak256("polysium-testnet-99801"), "CONFIRM_TESTNET");
         }
 
+        address resolver;
+        uint256 seed;
+        uint256 marketCap;
+        uint256 globalFromEnv;
+        uint256 walletCap;
+        if (block.chainid == 99901) {
+            _requireAddress("OWNER");
+            resolver = _requireAddress("RESOLVER");
+            seed = _requireUint("SEED");
+            marketCap = _requireUint("MARKET_CAP");
+            globalFromEnv = _requireUint("GLOBAL_CAP");
+            walletCap = _requireUint("WALLET_CAP");
+        } else {
+            resolver = vm.envOr("RESOLVER", msg.sender);
+            seed = vm.envOr("SEED", DEFAULT_SEED);
+            marketCap = vm.envOr("MARKET_CAP", DEFAULT_MARKET_CAP);
+            globalFromEnv = vm.envOr("GLOBAL_CAP", DEFAULT_GLOBAL);
+            walletCap = vm.envOr("WALLET_CAP", DEFAULT_WALLET);
+        }
+        require(seed >= 100 * UNIT, "seed below 100 USDC");
+        require(marketCap >= seed, "market cap below seed");
+
         Spec[] memory specs = _selected();
         require(specs.length > 0, "no markets to create");
         console2.log("markets file", _marketsPath());
@@ -97,16 +119,8 @@ contract CreateMainnetMarkets is Script, StdCheats {
         require(IQuoteSpend(quoteAddr).decimals() == 6, "quote must have 6 decimals");
         address exchangeAddr = vm.envOr("EXCHANGE", address(0));
 
-        address resolver = vm.envOr("RESOLVER", msg.sender);
-        uint256 seed = vm.envOr("SEED", DEFAULT_SEED);
-        uint256 marketCap = vm.envOr("MARKET_CAP", DEFAULT_MARKET_CAP);
-        require(seed >= 100 * UNIT, "seed below 100 USDC");
-        require(marketCap >= seed, "market cap below seed");
-
         uint256 needed = seed * specs.length;
-        uint256 globalCap = exchangeAddr == address(0)
-            ? vm.envOr("GLOBAL_CAP", DEFAULT_GLOBAL)
-            : PolysiumExchange(exchangeAddr).globalCap();
+        uint256 globalCap = exchangeAddr == address(0) ? globalFromEnv : PolysiumExchange(exchangeAddr).globalCap();
         require(needed <= globalCap, "seeds exceed global cap; lower SEED or raise the cap");
 
         if (dry) vm.deal(msg.sender, 1 ether);
@@ -120,8 +134,8 @@ contract CreateMainnetMarkets is Script, StdCheats {
             quoteAddr = address(standIn);
             console2.log("dry-run stand-in quote (6 decimals)", quoteAddr);
             ex = new PolysiumExchange(quoteAddr, msg.sender);
-            ex.setGlobalCap(vm.envOr("GLOBAL_CAP", DEFAULT_GLOBAL));
-            ex.setWalletCap(vm.envOr("WALLET_CAP", DEFAULT_WALLET));
+            ex.setGlobalCap(globalFromEnv);
+            ex.setWalletCap(walletCap);
             exchangeAddr = address(ex);
             console2.log("dry-run exchange", exchangeAddr);
         } else {
@@ -166,8 +180,8 @@ contract CreateMainnetMarkets is Script, StdCheats {
     }
 
     function _selected() internal view returns (Spec[] memory chosen) {
-        string memory marketsRaw = vm.envOr("MARKETS", string(""));
-        string memory tierRaw = vm.envOr("TIER", string(""));
+        string memory marketsRaw = _raw("MARKETS");
+        string memory tierRaw = _raw("TIER");
         bool marketsSet = bytes(marketsRaw).length != 0;
         bool tierSet = bytes(tierRaw).length != 0;
         require(marketsSet || tierSet, "Set MARKETS=id1,id2 or TIER=0. Refusing to create every market.");
@@ -221,8 +235,29 @@ contract CreateMainnetMarkets is Script, StdCheats {
         }
     }
 
+    function _raw(string memory key) internal view returns (string memory) {
+        if (!vm.envExists(key)) return "";
+        string memory value = vm.envString(key);
+        if (keccak256(bytes(value)) == keccak256("-")) return "";
+        return value;
+    }
+
+    function _requireAddress(string memory key) internal view returns (address) {
+        string memory raw = _raw(key);
+        require(bytes(raw).length != 0, string.concat(key, " is required on mainnet"));
+        address parsed = vm.parseAddress(raw);
+        require(parsed != address(0), string.concat(key, " is required on mainnet"));
+        return parsed;
+    }
+
+    function _requireUint(string memory key) internal view returns (uint256) {
+        string memory raw = _raw(key);
+        require(bytes(raw).length != 0, string.concat(key, " is required on mainnet"));
+        return vm.parseUint(raw);
+    }
+
     function _marketsPath() internal view returns (string memory) {
-        string memory configured = vm.envOr("MARKETS_FILE", string(""));
+        string memory configured = _raw("MARKETS_FILE");
         if (bytes(configured).length != 0) return configured;
         string memory name = block.chainid == 99801 ? "markets-99801.json" : "markets-99901.json";
         return string.concat(vm.projectRoot(), "/../deployments/", name);
