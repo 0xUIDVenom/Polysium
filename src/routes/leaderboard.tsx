@@ -3,7 +3,6 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
 import { useCallerBoard, useLeaderboard } from "@/lib/social/hooks";
 import { demoMode } from "@/lib/demo";
-import { DEMO_YOU } from "@/lib/social/types";
 
 export const Route = createFileRoute("/leaderboard")({
   head: () => ({ meta: [{ title: "Leaderboard · Polysium" }] }),
@@ -45,7 +44,6 @@ function BoardPage() {
           </p>
         ) : null}
       </div>
-      <p className="mt-4 rounded-xl border border-line bg-surface px-3 py-2 text-sm">You · {DEMO_YOU.slice(0, 6)}…{DEMO_YOU.slice(-3)}</p>
     </Shell>
   );
 }

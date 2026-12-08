@@ -22,12 +22,14 @@ export function handleOf(address: string) {
   return socialSource().profile(address)?.handle ?? `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-export function UserChip({ address }: { address: `0x${string}` }) {
+export function UserChip({ address, xHandle }: { address: `0x${string}`; xHandle?: string | null }) {
   const profile = socialSource().profile(address);
+  const name = xHandle ? `@${xHandle.replace(/^@/, "")}` : profile?.handle ?? `${address.slice(0, 6)}…${address.slice(-4)}`;
   return (
-    <Link to="/profile/$address" params={{ address: profile?.handle ?? address }} className="inline-flex items-center gap-2 text-sm font-semibold hover:text-primary">
+    <Link to="/profile/$address" params={{ address }} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:text-primary">
       <Avatar address={address} />
-      <span>{profile?.handle ?? `${address.slice(0, 6)}…${address.slice(-4)}`}</span>
+      <span className="truncate">{name}</span>
+      {xHandle ? <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-glow">X</span> : null}
     </Link>
   );
 }

@@ -11,7 +11,7 @@ import { socialSource } from "@/lib/social/store";
 import { listMarketComments, postMarketComment } from "@/lib/social/api";
 import { commentMessage, shareOnX } from "@/lib/social/messages";
 import { COMMENT_MAX, THESIS_MAX } from "@/lib/social/types";
-import { CallCard, handleOf } from "@/components/social/ui";
+import { CallCard, UserChip, handleOf } from "@/components/social/ui";
 
 function sideOf(market: Market, outcome: number): "yes" | "no" | "up" | "down" {
   if (market.layout === "updown") return outcome === 0 ? "up" : "down";
@@ -143,11 +143,11 @@ export function MarketSocial({ market }: { market: Market }) {
           {!demoMode && !liveComments.data?.configured ? <p className="text-sm text-muted">Comments need a database. None are stored in this preview.</p> : null}
           {(demoMode ? shown : liveList).filter((comment) => !comment.parentId).map((comment) => (
             <div key={comment.id} className="rounded-xl border border-line p-3 text-sm">
-              <p className="text-xs text-faint">
-                {"xHandle" in comment && comment.xHandle ? `@${comment.xHandle}` : handleOf(comment.author)}
-                {"holderSide" in comment && comment.holderSide ? ` · holds ${comment.holderSide}${comment.holderShares ? ` ${comment.holderShares}` : ""}` : ""}
-                {"createdAt" in comment && comment.createdAt ? ` · ${new Date(comment.createdAt).toLocaleString()}` : ""}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-faint">
+                <UserChip address={comment.author as `0x${string}`} xHandle={"xHandle" in comment ? comment.xHandle : null} />
+                {"holderSide" in comment && comment.holderSide ? <span>holds {comment.holderSide}{comment.holderShares ? ` ${comment.holderShares}` : ""}</span> : null}
+                {"createdAt" in comment && comment.createdAt ? <span>{new Date(comment.createdAt).toLocaleString()}</span> : null}
+              </div>
               <p className="mt-1 break-words">{comment.body}</p>
               {(demoMode ? shown : liveList).filter((reply) => reply.parentId === comment.id).map((reply) => (
                 <p key={reply.id} className="mt-2 border-l border-line pl-3 break-words text-muted">{reply.body}</p>
