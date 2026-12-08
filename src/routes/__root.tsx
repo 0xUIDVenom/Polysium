@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
+import { AgeGate } from "@/components/age-gate";
 import { Providers } from "@/components/providers";
 import { NotFound } from "@/components/not-found";
 import { Toaster } from "sonner";
@@ -48,7 +49,9 @@ export const Route = createRootRoute({
         <PreviewHostBridge />
         <Providers>
           <AuthProvider>
-            <Outlet />
+            <AgeGate>
+              <Outlet />
+            </AgeGate>
           </AuthProvider>
         </Providers>
         <Toaster theme="dark" position="bottom-center" />

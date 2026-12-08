@@ -10,6 +10,8 @@ import { demoMode } from "@/lib/demo";
 import { useDemoBook } from "@/lib/demo-book";
 import { namedWallets } from "@/lib/wagmi";
 import { Mark } from "@/components/mark";
+import { PrivyAccount } from "@/components/privy-account";
+import { privyEnabled } from "@/lib/privy";
 import { CategoryIcon } from "@/components/asset-icon";
 
 const primaryLinks = [
@@ -107,6 +109,8 @@ function Frame({ children }: { children: ReactNode }) {
               >
                 Wrong network
               </button>
+            ) : privyEnabled ? (
+              <PrivyAccount open={accountOpen} setOpen={setAccountOpen} explorer={explorer} />
             ) : isConnected && address ? (
               <div className="relative">
                 <button
