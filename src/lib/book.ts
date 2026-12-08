@@ -31,8 +31,12 @@ type BookState = {
   fills: Fill[];
   yieldOn: boolean;
   authOpen: boolean;
+  mode: "demo" | "testnet";
+  saved: string[];
   quotes: Record<string, number>;
   openAuth: (open: boolean) => void;
+  setMode: (mode: "demo" | "testnet") => void;
+  toggleSaved: (id: string) => void;
   signUp: (name: string) => void;
   signOut: () => void;
   toggleYield: () => void;
@@ -64,8 +68,15 @@ export const useBook = create<BookState>()(
       fills: [],
       yieldOn: false,
       authOpen: false,
+      mode: "testnet",
+      saved: [],
       quotes: {},
       openAuth: (authOpen) => set({ authOpen }),
+      setMode: (mode) => set({ mode }),
+      toggleSaved: (id) =>
+        set((s) => ({
+          saved: s.saved.includes(id) ? s.saved.filter((x) => x !== id) : [...s.saved, id],
+        })),
       signUp: (name) =>
         set({
           signedIn: true,
@@ -235,7 +246,7 @@ export const useBook = create<BookState>()(
       },
     }),
     {
-      name: "pacta-book",
+      name: "polysium-book",
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
       partialize: (s) => ({
@@ -245,6 +256,8 @@ export const useBook = create<BookState>()(
         positions: s.positions,
         fills: s.fills,
         yieldOn: s.yieldOn,
+        mode: s.mode,
+        saved: s.saved,
       }),
     },
   ),

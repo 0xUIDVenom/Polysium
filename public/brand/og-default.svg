@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#000"/>
+  <g transform="translate(160,160) scale(4.8)">
+    <g transform="translate(13.65 12) scale(0.08457)">
+      <path d="M0 189L154 116V397L0 473Z" fill="#B9C2FB"/>
+      <path d="M156 1H296V114H156Z" fill="#9AABFC"/>
+      <path d="M297 116H434V229L297 295Z" fill="#7F92FC"/>
+    </g>
+  </g>
+  <text x="430" y="300" fill="#fff" font-family="sans-serif" font-size="92" font-weight="600">Polysium</text>
+  <text x="430" y="360" fill="#B9C2FB" font-family="sans-serif" font-size="28">Outcome markets on Elysium</text>
+</svg>

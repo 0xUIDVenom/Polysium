@@ -107,7 +107,7 @@ export function ProbabilityChart({
   useEffect(() => setReady(true), []);
   const painted = series.map((s, i) => ({ ...s, color: s.color ?? palette[i % palette.length] }));
   const len = painted[0]?.data.length ?? 0;
-  const months = ["sept.", "oct.", "nov.", "déc."];
+  const months = ["Sep", "Oct", "Nov", "Dec"];
   const rows = Array.from({ length: len }, (_, i) => {
     const row: Record<string, number | string> = { i };
     for (const s of painted) row[s.key] = s.data[i] ?? 0;

@@ -5,6 +5,7 @@ import type { Market, Outcome, Tone } from "@/lib/markets";
 import { cardKind, compactUsd } from "@/lib/markets";
 import { useBook } from "@/lib/book";
 import { Crest } from "@/components/icons";
+import { AssetIcon } from "@/components/asset-icon";
 import { Spark } from "@/components/spark";
 
 const textTone: Record<Tone, string> = {
@@ -64,8 +65,10 @@ function face(image: string) {
 
 export function MarketCard({ market }: { market: Market }) {
   const quotes = useBook((s) => s.quotes);
+  const savedIds = useBook((s) => s.saved);
+  const toggleSaved = useBook((s) => s.toggleSaved);
   const nav = useNavigate();
-  const [saved, setSaved] = useState(false);
+  const saved = savedIds.includes(market.id);
   const kind = cardKind(market);
 
   function open() {
@@ -76,18 +79,12 @@ export function MarketCard({ market }: { market: Market }) {
     <article className="card-lift flex min-h-56 flex-col rounded-2xl border border-line bg-surface p-3.5">
       <button onClick={open} className="text-left">
         <div className="flex items-start gap-2">
-          {kind === "perp" && market.perp ? (
-            <Crest id={market.id} name={market.perp.symbol} />
-          ) : face(market.image) ? (
-            <img src={market.image} alt="" className="size-8 shrink-0 rounded-full object-cover" />
-          ) : (
-            <Crest id={market.id} name={market.tag} />
-          )}
+          <AssetIcon market={market} />
           <span className="line-clamp-2 text-sm font-semibold leading-snug">{market.title}</span>
           {kind === "updown" ? <Gauge value={priceOf(quotes, market.outcomes[0])} /> : null}
-          {kind === "perp" && market.perp ? (
+          {market.settled ? (
             <span className="ml-auto shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-faint">
-              10×
+              Settled
             </span>
           ) : null}
         </div>
@@ -103,14 +100,14 @@ export function MarketCard({ market }: { market: Market }) {
         <span>
           {market.live ? (
             <span className="mr-1 inline-flex items-center gap-1 text-down">
-              <span className="live-pip size-1.5 rounded-full bg-down" /> En direct
+              <span className="live-pip size-1.5 rounded-full bg-down" /> Live
             </span>
           ) : null}
           {compactUsd(market.volume)} vol.
         </span>
         <button
-          aria-label="Enregistrer"
-          onClick={() => setSaved((v) => !v)}
+          aria-label={saved ? "Remove bookmark" : "Save market"}
+          onClick={() => toggleSaved(market.id)}
           className={`grid size-8 place-items-center rounded-lg ${saved ? "text-fg" : "text-faint"}`}
         >
           <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
@@ -130,8 +127,8 @@ function Rows({ market, onOpen }: { market: Market; onOpen: () => void }) {
           <li key={o.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-sm text-muted">{o.name}</span>
             <LivePct value={px} className="text-sm font-semibold" />
-            <Tiny label="Oui" tone="yes" onClick={onOpen} />
-            <Tiny label="Non" tone="no" onClick={onOpen} />
+            <Tiny label="Yes" tone="yes" onClick={onOpen} />
+            <Tiny label="No" tone="no" onClick={onOpen} />
           </li>
         );
       })}
@@ -147,8 +144,8 @@ function Binary({ market, onOpen }: { market: Market; onOpen: () => void }) {
   const n = no ? priceOf(quotes, no) : 100 - y;
   return (
     <div className="mt-auto grid grid-cols-2 gap-2">
-      <Tiny label={`Oui ${Math.round(y)}%`} tone="yes" onClick={onOpen} wide />
-      <Tiny label={`Non ${Math.round(n)}%`} tone="no" onClick={onOpen} wide />
+      <Tiny label={`Yes ${Math.round(y)}%`} tone="yes" onClick={onOpen} wide />
+      <Tiny label={`No ${Math.round(n)}%`} tone="no" onClick={onOpen} wide />
     </div>
   );
 }
@@ -157,10 +154,10 @@ function UpDown({ market, onOpen }: { market: Market; onOpen: () => void }) {
   return (
     <div className="mt-auto grid grid-cols-2 gap-2">
       <button onClick={onOpen} className="h-11 rounded-lg bg-up text-sm font-semibold text-primary-ink">
-        Hausse
+        Up
       </button>
       <button onClick={onOpen} className="h-11 rounded-lg bg-down text-sm font-semibold text-primary-ink">
-        Baisse
+        Down
       </button>
     </div>
   );

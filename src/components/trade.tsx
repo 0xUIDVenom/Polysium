@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import type { Market } from "@/lib/markets";
 import { money } from "@/lib/markets";
 import { useBook } from "@/lib/book";
+import { SoonBanner } from "@/components/soon";
+import { ChainTicket } from "@/components/chain-ticket";
 
 const chips = [1, 5, 10, 100];
 
@@ -30,6 +32,19 @@ export function TradeTicket({
   const [amount, setAmount] = useState("0");
   const [lev, setLev] = useState(10);
   const [tab, setTab] = useState<"buy" | "sell">("buy");
+  const mode = useBook((s) => s.mode);
+
+  if (market.kind === "perp") {
+    return (
+      <aside className="rounded-2xl border border-line bg-surface p-4">
+        <SoonBanner product="Perps" />
+        <p className="text-sm text-muted">This reference print is not a contract. Outcome markets are on the Predict board.</p>
+      </aside>
+    );
+  }
+  if (mode === "testnet" && market.onchainId != null) {
+    return <ChainTicket market={market} outcomeId={outcomeId} onOutcome={onOutcome} />;
+  }
 
   const outcomeKey = outcomeId ?? localOutcome;
   const bookSide = side ?? localSide;
@@ -39,7 +54,7 @@ export function TradeTicket({
   const unit =
     bookSide === "no" ? 100 - yesPx : bookSide === "yes" ? yesPx : quotes[`perp:${market.id}`] ?? market.perp?.price ?? 0;
   const qty =
-    spend > 0 && unit > 0 ? (market.kind === "perp" ? (spend * lev) / unit : spend / (unit / 100)) : 0;
+    spend > 0 && unit > 0 ? spend / (unit / 100) : 0;
 
   function setSide(next: "yes" | "no" | "long" | "short") {
     if (onSide) onSide(next);
@@ -52,48 +67,23 @@ export function TradeTicket({
       return;
     }
     if (!(spend > 0)) {
-      toast.error("Indiquez un montant");
+      toast.error("Enter an amount");
       return;
     }
-    const err =
-      market.kind === "perp"
-        ? tradePerp(market.id, bookSide === "short" ? "short" : "long", spend)
-        : outcome
-          ? buyEvent(market.id, outcome.id, bookSide === "no" ? "no" : "yes", spend)
-          : "Rien à négocier";
+    const err = outcome
+      ? buyEvent(market.id, outcome.id, bookSide === "no" ? "no" : "yes", spend)
+      : "Nothing to trade";
     if (err) toast.error(err);
-    else toast.success(`Exécuté ${money(spend, 2)}`);
+    else toast.success(`Filled ${money(spend, 2)}`);
   }
 
   return (
     <aside className="rounded-2xl border border-line bg-surface p-4 lg:sticky lg:top-24">
-      {market.kind === "perp" ? (
-        <>
-          <div className="mb-3 flex gap-3 text-sm">
-            <span className="font-semibold">Ordre au marché</span>
-            <span className="text-muted">Ordre limité</span>
-          </div>
-          <div className="grid grid-cols-2 rounded-lg bg-surface-2 p-1">
-            <button
-              onClick={() => setSide("long")}
-              className={`h-9 rounded-md text-sm font-semibold ${bookSide === "long" ? "bg-up text-primary-ink" : "text-muted"}`}
-            >
-              Long
-            </button>
-            <button
-              onClick={() => setSide("short")}
-              className={`h-9 rounded-md text-sm font-semibold ${bookSide === "short" ? "bg-down text-primary-ink" : "text-muted"}`}
-            >
-              Short
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
+      <>
           <div className="mb-3 flex items-center justify-between text-sm">
             <div className="flex gap-3">
               <button className={`font-semibold ${tab === "buy" ? "text-fg" : "text-muted"}`} onClick={() => setTab("buy")}>
-                Acheter
+                Buy
               </button>
               <button
                 className={`font-semibold ${tab === "sell" ? "text-fg" : "text-muted"}`}
@@ -102,10 +92,10 @@ export function TradeTicket({
                   setSide("no");
                 }}
               >
-                Vendre
+                Sell
               </button>
             </div>
-            <span className="text-xs text-faint">Ordre au marché</span>
+            <span className="text-xs text-faint">Market order</span>
           </div>
           {outcome ? <p className="mb-2 truncate text-sm font-medium">{outcome.name}</p> : null}
           <div className="grid grid-cols-2 gap-2">
@@ -113,13 +103,13 @@ export function TradeTicket({
               onClick={() => setSide("yes")}
               className={`h-11 rounded-lg text-sm font-semibold ${bookSide === "yes" ? "bg-up text-primary-ink" : "bg-yes text-yes-fg"}`}
             >
-              Oui {Math.round(yesPx)}¢
+              Yes {Math.round(yesPx)}¢
             </button>
             <button
               onClick={() => setSide("no")}
               className={`h-11 rounded-lg text-sm font-semibold ${bookSide === "no" ? "bg-down text-primary-ink" : "bg-no text-no-fg"}`}
             >
-              Non {Math.round(100 - yesPx)}¢
+              No {Math.round(100 - yesPx)}¢
             </button>
           </div>
           {market.outcomes.length > 2 ? (
@@ -138,9 +128,8 @@ export function TradeTicket({
               ))}
             </div>
           ) : null}
-        </>
-      )}
-      <p className="mt-4 text-sm text-muted">Montant</p>
+      </>
+      <p className="mt-4 text-sm text-muted">Amount</p>
       <div className="mt-1 flex items-center justify-end">
         <span className="text-3xl font-semibold text-faint">$</span>
         <input
@@ -148,10 +137,10 @@ export function TradeTicket({
           value={amount}
           onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
           className="w-28 bg-transparent text-right text-3xl font-semibold outline-none tabular-nums"
-          aria-label="Montant"
+          aria-label="Amount"
         />
       </div>
-      <p className="text-right text-xs text-faint">{money(cash, 2)} disponible</p>
+      <p className="text-right text-xs text-faint">{money(cash, 2)} sample balance</p>
       <div className="mt-3 flex gap-2">
         {chips.map((c) => (
           <button
@@ -163,30 +152,13 @@ export function TradeTicket({
           </button>
         ))}
       </div>
-      {market.kind === "perp" ? (
-        <label className="mt-4 block text-sm">
-          <span className="flex items-center justify-between">
-            Levier <span className="rounded-md bg-surface-2 px-2 py-0.5 text-xs">{lev}×</span>
-          </span>
-          <input
-            type="range"
-            min={1}
-            max={50}
-            value={lev}
-            onChange={(e) => setLev(Number(e.target.value))}
-            className="mt-2 w-full accent-primary"
-          />
-          <span className="mt-1 block text-xs text-faint">Notionnel affiché {money(spend * lev || 0, 2)}. Le cash débité reste le montant.</span>
-        </label>
-      ) : (
-        <p className="mt-3 text-xs text-faint">
-          {qty > 0 ? `${qty.toFixed(1)} contrats · payout max ${money(qty, 2)}` : "Le prix en cents est la chance implicite."}
-        </p>
-      )}
+      <p className="mt-3 text-xs text-faint">
+        {qty > 0 ? `${qty.toFixed(1)} contracts · max payout ${money(qty, 2)}` : "Each winning share pays 1 collateral unit."}
+      </p>
       <button onClick={submit} className="mt-4 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink">
-        {signedIn ? "Négocier" : "S'inscrire pour négocier"}
+        {signedIn ? "Trade demo" : "Enter demo to trade"}
       </button>
-      <p className="mt-3 text-center text-xs text-faint">Exécution papier au prix affiché. Démo, sans frais.</p>
+      <p className="mt-3 text-center text-xs text-faint">Demo fill at the shown price. Fees on the live book default to 0.</p>
     </aside>
   );
 }

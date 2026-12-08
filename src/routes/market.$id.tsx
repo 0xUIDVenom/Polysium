@@ -4,12 +4,13 @@ import { Shell } from "@/components/shell";
 import { ProbabilityChart, Spark } from "@/components/spark";
 import { TradeTicket } from "@/components/trade";
 import { LivePct } from "@/components/bits";
-import { categoryLabel, compactUsd, getMarket, markets, money } from "@/lib/markets";
+import { categoryLabel, compactUsd, money } from "@/lib/markets";
 import { useBook } from "@/lib/book";
+import { useCatalog } from "@/lib/catalog";
 
 export const Route = createFileRoute("/market/$id")({ component: MarketPage });
 
-const eventRanges = ["1H", "6H", "1J", "1S", "1M", "TOUT"] as const;
+const eventRanges = ["1H", "6H", "1D", "1W", "1M", "All"] as const;
 const perpRanges = ["En direct", "1H", "1D", "1W", "1M", "3M", "1Y", "Tout"] as const;
 
 function takeFor(label: string) {
@@ -21,35 +22,38 @@ function takeFor(label: string) {
 
 function MarketPage() {
   const { id } = Route.useParams();
-  const market = getMarket(id);
-  if (!market) {
-    return (
-      <Shell>
-        <p className="text-muted">Ce contrat n'est pas au tableau.</p>
-        <Link to="/" className="mt-4 inline-block text-primary">
-          Retour aux marchés
-        </Link>
-      </Shell>
-    );
-  }
   return (
     <Shell>
-      <MarketBody key={market.id} id={market.id} />
+      <MarketBody id={id} />
     </Shell>
   );
 }
 
 function MarketBody({ id }: { id: string }) {
-  const market = getMarket(id)!;
+  const catalog = useCatalog();
+  const market = catalog.get(id);
+  if (catalog.status === "loading") {
+    return <div className="h-80 animate-pulse rounded-xl bg-surface" />;
+  }
+  if (!market) {
+    return (
+      <div>
+        <p className="text-muted">That contract is not on the board.</p>
+        <Link to="/" className="mt-4 inline-block text-primary">
+          Back to markets
+        </Link>
+      </div>
+    );
+  }
   const quotes = useBook((s) => s.quotes);
-  const [range, setRange] = useState<string>(market.kind === "perp" ? "Tout" : "TOUT");
+  const [range, setRange] = useState<string>("All");
   const [outcomeId, setOutcomeId] = useState(market.outcomes[0]?.id ?? "");
   const [side, setSide] = useState<"yes" | "no" | "long" | "short">(market.kind === "perp" ? "long" : "yes");
   const [note, setNote] = useState("");
   const [notes, setNotes] = useState<string[]>([]);
   const take = takeFor(range);
-  const related = markets.filter((m) => m.category === market.category && m.id !== market.id).slice(0, 4);
-  const perps = markets.filter((m) => m.kind === "perp" && m.id !== market.id).slice(0, 5);
+  const related = catalog.markets.filter((m) => m.kind !== "perp" && m.category === market.category && m.id !== market.id).slice(0, 4);
+  const perps: typeof catalog.markets = [];
 
   let chart: ReactNode;
   if (market.kind === "perp" && market.perp) {
@@ -89,7 +93,7 @@ function MarketBody({ id }: { id: string }) {
             {categoryLabel(market.category)}
           </Link>
           <span> · {market.tag}</span>
-          {market.live ? <span className="ml-2 text-down">En direct</span> : null}
+          {market.live ? <span className="ml-2 text-down">Live</span> : null}
         </p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{market.title}</h1>
         {market.kind === "perp" && market.perp ? (
@@ -137,7 +141,7 @@ function MarketBody({ id }: { id: string }) {
                     }}
                     className="h-10 rounded-lg bg-yes px-3 text-sm font-semibold text-yes-fg"
                   >
-                    Acheter {Math.round(px)}¢
+                    Buy {Math.round(px)}¢
                   </button>
                   <button
                     onClick={() => {
@@ -146,7 +150,7 @@ function MarketBody({ id }: { id: string }) {
                     }}
                     className="h-10 rounded-lg bg-no px-3 text-sm font-semibold text-no-fg"
                   >
-                    Acheter {Math.round(no)}¢
+                    Buy {Math.round(no)}¢
                   </button>
                 </li>
               );
@@ -163,11 +167,21 @@ function MarketBody({ id }: { id: string }) {
           </dl>
         ) : null}
         <section className="mt-8">
-          <h2 className="text-sm font-semibold">Règles</h2>
+          <h2 className="text-sm font-semibold">Rules</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">{market.blurb}</p>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Un contrat Oui paie 1 $ s'il se réalise, 0 $ sinon. Carnet simulé, cash papier uniquement.
+            One winning share redeems 1 unit of collateral. Losing shares redeem 0. Fees default to 0 and are set by the admin. The resolver is an admin address, intended to be a Safe.
           </p>
+          <h2 className="mt-6 text-sm font-semibold">Resolution source</h2>
+          {market.resolutionSource ? (
+            <a className="mt-2 block text-sm break-all text-primary" href={market.resolutionSource} target="_blank" rel="noreferrer">
+              {market.resolutionSource}
+            </a>
+          ) : (
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Demo book. On Elysium testnet each market stores a resolver address and a source URL. This preview market has no onchain source yet.
+            </p>
+          )}
         </section>
         {market.kind === "perp" ? (
           <section className="mt-8">

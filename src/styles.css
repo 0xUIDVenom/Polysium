@@ -1,24 +1,25 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #0b0d10;
-  --color-surface: #16181d;
-  --color-surface-2: #22262c;
-  --color-fg: #f4f5f6;
-  --color-muted: #a1a6ae;
-  --color-faint: #6f7580;
-  --color-line: #2a2e35;
-  --color-primary: #2f6bff;
-  --color-primary-ink: #ffffff;
-  --color-up: #1f9d57;
-  --color-down: #e23b4a;
-  --color-yes: #143528;
-  --color-yes-fg: #3dce86;
-  --color-no: #3a1c24;
-  --color-no-fg: #ff6b78;
-  --color-info: #5b8cff;
+  --color-bg: #07080c;
+  --color-surface: #12141a;
+  --color-surface-2: #1c1f29;
+  --color-fg: #f4f5f8;
+  --color-muted: #b4b9c4;
+  --color-line: #2a2e3a;
+  --color-primary: #7b8bfa;
+  --color-primary-ink: #0b0c10;
+  --color-glow: #8b9cff;
+  --color-up: #22c38e;
+  --color-down: #f0526a;
+  --color-yes: #22c38e1f;
+  --color-yes-fg: #22c38e;
+  --color-no: #f0526a1f;
+  --color-no-fg: #f0526a;
+  --color-info: #aeb8ff;
   --color-series: #d5d8de;
-  --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --color-faint: #9aa3af;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -35,6 +36,10 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-glow);
+    outline-offset: 2px;
   }
   ::selection {
     background: color-mix(in srgb, var(--color-primary) 35%, transparent);
@@ -65,8 +70,11 @@
   transition: border-color 160ms ease, transform 160ms ease;
 }
 .card-lift:hover {
-  border-color: #3a404a;
+  border-color: #3a4060;
   transform: translateY(-2px);
+}
+.mark-glow {
+  filter: drop-shadow(0 0 10px rgb(139 156 255 / 0.45));
 }
 .flash-up {
   animation: flash-up 0.7s ease;
@@ -103,8 +111,10 @@
   .live-pip,
   .flash-up,
   .flash-down,
-  .card-lift {
+  .card-lift,
+  .mark-glow {
     animation: none;
     transition: none;
+    filter: none;
   }
 }

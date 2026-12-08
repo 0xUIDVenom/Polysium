@@ -10,10 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as CoverRouteImport } from './routes/cover'
+import { Route as CombosRouteImport } from './routes/combos'
+import { Route as DocsRouteImport } from './routes/docs'
 import { Route as InvestRouteImport } from './routes/invest'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as ProRouteImport } from './routes/pro'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
 import { Route as MarketIdRouteImport } from './routes/market.$id'
 
@@ -22,9 +24,14 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CoverRoute = CoverRouteImport.update({
-  id: '/cover',
-  path: '/cover',
+const CombosRoute = CombosRouteImport.update({
+  id: '/combos',
+  path: '/combos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InvestRoute = InvestRouteImport.update({
@@ -42,6 +49,11 @@ const ProRoute = ProRouteImport.update({
   path: '/pro',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CSlugRoute = CSlugRouteImport.update({
   id: '/c/$slug',
   path: '/c/$slug',
@@ -55,29 +67,35 @@ const MarketIdRoute = MarketIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/cover': typeof CoverRoute
+  '/combos': typeof CombosRoute
+  '/docs': typeof DocsRoute
   '/invest': typeof InvestRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
+  '/terms': typeof TermsRoute
   '/c/$slug': typeof CSlugRoute
   '/market/$id': typeof MarketIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/cover': typeof CoverRoute
+  '/combos': typeof CombosRoute
+  '/docs': typeof DocsRoute
   '/invest': typeof InvestRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
+  '/terms': typeof TermsRoute
   '/c/$slug': typeof CSlugRoute
   '/market/$id': typeof MarketIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/cover': typeof CoverRoute
+  '/combos': typeof CombosRoute
+  '/docs': typeof DocsRoute
   '/invest': typeof InvestRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
+  '/terms': typeof TermsRoute
   '/c/$slug': typeof CSlugRoute
   '/market/$id': typeof MarketIdRoute
 }
@@ -85,38 +103,46 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/cover'
+    | '/combos'
+    | '/docs'
     | '/invest'
     | '/portfolio'
     | '/pro'
+    | '/terms'
     | '/c/$slug'
     | '/market/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/cover'
+    | '/combos'
+    | '/docs'
     | '/invest'
     | '/portfolio'
     | '/pro'
+    | '/terms'
     | '/c/$slug'
     | '/market/$id'
   id:
     | '__root__'
     | '/'
-    | '/cover'
+    | '/combos'
+    | '/docs'
     | '/invest'
     | '/portfolio'
     | '/pro'
+    | '/terms'
     | '/c/$slug'
     | '/market/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  CoverRoute: typeof CoverRoute
+  CombosRoute: typeof CombosRoute
+  DocsRoute: typeof DocsRoute
   InvestRoute: typeof InvestRoute
   PortfolioRoute: typeof PortfolioRoute
   ProRoute: typeof ProRoute
+  TermsRoute: typeof TermsRoute
   CSlugRoute: typeof CSlugRoute
   MarketIdRoute: typeof MarketIdRoute
 }
@@ -130,11 +156,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/cover': {
-      id: '/cover'
-      path: '/cover'
-      fullPath: '/cover'
-      preLoaderRoute: typeof CoverRouteImport
+    '/combos': {
+      id: '/combos'
+      path: '/combos'
+      fullPath: '/combos'
+      preLoaderRoute: typeof CombosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invest': {
@@ -158,6 +191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/c/$slug': {
       id: '/c/$slug'
       path: '/c/$slug'
@@ -177,10 +217,12 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  CoverRoute: CoverRoute,
+  CombosRoute: CombosRoute,
+  DocsRoute: DocsRoute,
   InvestRoute: InvestRoute,
   PortfolioRoute: PortfolioRoute,
   ProRoute: ProRoute,
+  TermsRoute: TermsRoute,
   CSlugRoute: CSlugRoute,
   MarketIdRoute: MarketIdRoute,
 }

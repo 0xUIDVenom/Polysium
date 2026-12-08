@@ -6,6 +6,8 @@ export type Outcome = {
   price: number;
   tone: Tone;
   history: number[];
+  /** Onchain share balance for the connected wallet, in quote units. */
+  shares?: bigint;
 };
 
 export type Market = {
@@ -22,19 +24,25 @@ export type Market = {
   outcomes: Outcome[];
   blurb: string;
   perp?: { symbol: string; price: number; change: number; history: number[] };
+  onchainId?: number;
+  feeBps?: number;
+  settled?: boolean;
+  voided?: boolean;
+  winner?: number;
+  resolutionSource?: string;
 };
 
 export const CATEGORIES: { slug: string; label: string }[] = [
-  { slug: "trending", label: "Tendances" },
-  { slug: "live", label: "En direct" },
-  { slug: "elections", label: "Élections" },
-  { slug: "politics", label: "Politique" },
+  { slug: "trending", label: "Trending" },
+  { slug: "live", label: "Live" },
+  { slug: "elections", label: "Elections" },
+  { slug: "politics", label: "Politics" },
   { slug: "sports", label: "Sports" },
   { slug: "culture", label: "Culture" },
   { slug: "crypto", label: "Crypto" },
-  { slug: "commodities", label: "Matières" },
-  { slug: "climate", label: "Climat" },
-  { slug: "economics", label: "Économie" },
+  { slug: "commodities", label: "Commodities" },
+  { slug: "climate", label: "Climate" },
+  { slug: "economics", label: "Economy" },
   { slug: "mentions", label: "Mentions" },
   { slug: "finance", label: "Finance" },
   { slug: "tech", label: "Tech" },
@@ -485,49 +493,49 @@ export const markets: Market[] = [
   },
   {
     id: "fusion-dates",
-    title: "Fusion Orbit et Northline annoncée par… ?",
+    title: "Fusion of Orbit and Northline announced by…?",
     category: "tech",
     tag: "Tech",
     volume: 2492260,
-    closes: "31 déc. 2027",
+    closes: "Dec 31, 2027",
     image: "/art/rocket.jpg",
     hot: true,
     kind: "event",
-    blurb: "Oui si une fusion ou une acquisition entre Orbit et Northline est annoncée avant la date. Sinon Non.",
+    blurb: "Yes if a merger or acquisition between Orbit and Northline is announced before the date.",
     outcomes: [
-      oc("fus-dec27", "31 décembre 2027", 49, "series", 301),
-      oc("fus-jun27", "30 juin 2027", 25, "info", 302),
-      oc("fus-jan27", "31 janvier 2027", 10, "up", 303),
+      oc("fus-dec27", "Dec 31, 2027", 49, "series", 301),
+      oc("fus-jun27", "Jun 30, 2027", 25, "info", 302),
+      oc("fus-jan27", "Jan 31, 2027", 10, "up", 303),
     ],
   },
   {
     id: "btc-window",
-    title: "Bitcoin haussier ou baissier — 5 min",
+    title: "Bitcoin up or down — 5 min",
     category: "crypto",
     tag: "BTC",
     volume: 18440000,
-    closes: "Fenêtre en cours",
+    closes: "Window open",
     image: "/art/coin.jpg",
     live: true,
     hot: true,
     kind: "event",
-    blurb: "Hausse si le prix de référence finit au-dessus de l’ouverture de la fenêtre. Sinon Baisse.",
-    outcomes: [oc("btc-up", "Hausse", 50, "up", 311), oc("btc-dn", "Baisse", 50, "down", 312)],
+    blurb: "Up if the reference print finishes above the window open. Otherwise Down.",
+    outcomes: [oc("btc-up", "Up", 50, "up", 311), oc("btc-dn", "Down", 50, "down", 312)],
   },
   {
     id: "desk-exit",
-    title: "Le fondateur de Lumen quitte son poste avant…",
+    title: "Lumen founder leaves the CEO seat before…",
     category: "tech",
     tag: "Desk",
     volume: 5100000,
-    closes: "31 déc. 2027",
+    closes: "Dec 31, 2027",
     image: "/art/speaker.jpg",
     hot: true,
     kind: "event",
-    blurb: "Oui si le fondateur de Lumen n’est plus directeur général à la date indiquée.",
+    blurb: "Yes if the Lumen founder is no longer chief executive on the date named.",
     outcomes: [
-      oc("exit-dec", "31 décembre 2027", 46, "series", 321),
-      oc("exit-jun", "30 juin 2027", 37, "info", 322),
+      oc("exit-dec", "Dec 31, 2027", 46, "series", 321),
+      oc("exit-jun", "Jun 30, 2027", 37, "info", 322),
     ],
   },
   {
@@ -540,23 +548,23 @@ export const markets: Market[] = [
     image: "/art/stadium.jpg",
     live: true,
     kind: "event",
-    blurb: "Vainqueur de la carte en cours. Forfait au club qui ne se présente pas.",
+    blurb: "Winner of the current map. A no-show forfeits.",
     outcomes: [oc("rook", "Rook Junior", 47, "info", 331), oc("prest", "Prestige", 54, "up", 332)],
   },
   {
     id: "harbor-league",
     title: "Harbor FC vs Northshore",
     category: "sports",
-    tag: "Foot",
+    tag: "Soccer",
     volume: 493000,
     closes: "21:00",
     image: "/art/soccer.jpg",
     hot: true,
     kind: "event",
-    blurb: "Résultat à la fin du temps réglementaire. Le nul est un contrat à part.",
+    blurb: "Full time, including stoppage. The draw is its own contract.",
     outcomes: [
       oc("hfc", "Harbor FC", 27, "up", 341),
-      oc("draw", "Nul", 24, "series", 342),
+      oc("draw", "Draw", 24, "series", 342),
       oc("nsh", "Northshore", 49, "info", 343),
     ],
   },
@@ -570,7 +578,7 @@ export const markets: Market[] = [
     image: "/art/coin.jpg",
     hot: true,
     kind: "perp",
-    blurb: "Perp papier sur un indice bitcoin. Levier affiché, le cash débité reste la marge.",
+    blurb: "Binary on whether the bitcoin reference finishes the day higher. Fully collateralized. No leverage.",
     outcomes: [],
     perp: { symbol: "BTC", price: 47637, change: 2.2, history: dollars(19, 47637, 32, 0.04) },
   },
@@ -583,7 +591,7 @@ export const markets: Market[] = [
     closes: "24h",
     image: "/art/coin.jpg",
     kind: "perp",
-    blurb: "Perp papier sur un indice ether.",
+    blurb: "Binary on whether the ether reference finishes the day higher. No leverage.",
     outcomes: [],
     perp: { symbol: "ETH", price: 1445.8, change: -0.77, history: dollars(23, 1445.8, 32, 0.05) },
   },
@@ -596,7 +604,7 @@ export const markets: Market[] = [
     closes: "24h",
     image: "/art/chip.jpg",
     kind: "perp",
-    blurb: "Perp papier sur la dernière valorisation privée de Lumen.",
+    blurb: "Binary on whether the Lumen reference print finishes the day higher.",
     outcomes: [],
     perp: { symbol: "LMN", price: 1172.3, change: 1.11, history: dollars(29, 1172.3, 32, 0.04) },
   },
@@ -672,7 +680,7 @@ export type CardKind = "perp" | "updown" | "h2h" | "three" | "binary" | "rows";
 export function cardKind(m: Market): CardKind {
   if (m.kind === "perp") return "perp";
   const names = m.outcomes.map((o) => o.name);
-  if (names.length === 2 && names.every((n) => n === "Hausse" || n === "Baisse" || n === "Up" || n === "Down")) {
+  if (names.length === 2 && names.every((n) => n === "Up" || n === "Down" || n === "Up" || n === "Down")) {
     return "updown";
   }
   if (m.category === "sports" && names.length === 3) return "three";

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 434 480" fill="none">
+  <defs>
+    <linearGradient id="polysium" x1="217" y1="0" x2="217" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e7ebff"/>
+      <stop offset="38%" stop-color="#8b9cff"/>
+      <stop offset="100%" stop-color="#6e7cf5"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#polysium)">
+    <rect x="156" y="8" width="142" height="104"/>
+    <polygon points="150,124 150,400 6,472 6,196"/>
+    <polygon points="306,124 428,124 428,232 306,284"/>
+  </g>
+</svg>
