@@ -5,6 +5,7 @@ import { erc20Abi, formatUnits } from "viem";
 import { useAccount, usePublicClient, useReadContract, useSwitchChain, useWriteContract } from "wagmi";
 import type { Market } from "@/lib/markets";
 import { activeChain, COLLATERAL_SYMBOL, exchangeAddress, quoteAddress } from "@/lib/chains";
+import { minAfterSlippage } from "@/lib/outcome-side";
 import { exchangeAbi } from "@/lib/exchange-abi";
 import { useConnectDialog } from "@/lib/connect";
 import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
@@ -38,13 +39,16 @@ export function ChainTicket({
   const queryClient = useQueryClient();
   const [amount, setAmount] = useState("10");
   const [tab, setTab] = useState<"buy" | "sell">("buy");
+  const [slippage, setSlippage] = useState("3");
   const [busy, setBusy] = useState(false);
   const binary = market.outcomes.length === 2;
   const outcome = market.outcomes.find((o) => o.id === outcomeId) ?? market.outcomes[0];
   const index = Math.max(0, market.outcomes.findIndex((o) => o.id === outcome?.id));
   const parsed = parseTradeAmount(amount);
   const units = parsed.ok ? parsed.units : undefined;
-  const closed = Boolean(market.settled || market.voided);
+  const awaiting =
+    !market.settled && !market.voided && (market.endsAt ?? 0) > 0 && market.endsAt! * 1000 <= Date.now();
+  const closed = Boolean(market.settled || market.voided || awaiting);
 
   const balance = useReadContract({
     address: quoteAddress || undefined,
@@ -153,7 +157,7 @@ export function ChainTicket({
           BigInt(market.onchainId),
           index,
           parsed.units,
-          (shares * 97n) / 100n,
+          minAfterSlippage(shares, slippage),
         ]);
         await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
         toastTx(pending, "Bought", hash, true);
@@ -168,7 +172,7 @@ export function ChainTicket({
           BigInt(market.onchainId),
           index,
           parsed.units,
-          (row[2] * 97n) / 100n,
+          minAfterSlippage(row[2], slippage),
         ]);
         await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
         toastTx(pending, "Sold", hash, true);
@@ -191,7 +195,9 @@ export function ChainTicket({
     );
   }
 
-  const label = closed
+  const label = awaiting
+    ? "Closed, awaiting resolution"
+    : closed
     ? market.voided
       ? "Voided"
       : "Settled"
@@ -239,6 +245,19 @@ export function ChainTicket({
         {amountMessage ?? `You hold ${formatUnits(held, 6)} · implied ${Math.round(outcome?.price ?? 0)}¢`}
       </p>
       <p className="mt-2 text-right text-xs text-muted">{quoteLine}</p>
+      <label className="mt-3 flex items-center justify-between gap-3 text-xs text-muted">
+        Slippage
+        <span className="inline-flex items-center gap-1">
+          <input
+            aria-label="Slippage percent"
+            inputMode="decimal"
+            value={slippage}
+            onChange={(event) => setSlippage(event.target.value)}
+            className="h-11 w-16 rounded-lg border border-line bg-bg px-2 text-right text-sm text-fg"
+          />
+          <span>% · 0.5 to 10, default 3</span>
+        </span>
+      </label>
       <div className="mt-3 flex gap-2">
         {chips.map((c) => (
           <button

@@ -14,9 +14,30 @@ The quote token is USDC at `0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`. The scr
 1. One transaction that deploys `PolysiumExchange`.
 2. Up to two transactions that set the global cap and the wallet cap, if you override the defaults.
 3. One `transferOwnership` only if `OWNER` is not the address that is signing. For the test phase, leave `OWNER` and `RESOLVER` unset so both stay on the signer.
-4. One USDC `approve`, then one `createMarket` per market. That is 15 launch binaries plus four 5-minute Up/Down markets (BTC, ETH, SOL, HYPE). Markets whose close time has already passed are skipped. A 5-minute market always closes five minutes after the transaction, not at the stale catalog time.
+4. One USDC `approve`, then one `createMarket` per selected market. The list is `deployments/markets-99901.json`. Prices and end times come only from that file. The script refuses unless you set `MARKETS=id1,id2` or `TIER=0`. It does not create every row. Five-minute Up/Down rows are skipped unless `INCLUDE_UPDOWN=true`. A testnet rehearsal uses the same script on chain 99801 with `deployments/markets-99801.json` and `CONFIRM_TESTNET=polysium-testnet-99801`.
 
-Each binary and each Up/Down market is seeded with $100 of USDC (the contract minimum) and capped at $200 of open interest. Nineteen seeds are $1,900, which fits under the $2,000 global cap. A wallet can buy at most $100 during this test phase. Change any of these with `SEED`, `MARKET_CAP`, `GLOBAL_CAP`, and `WALLET_CAP` (6-decimal integers, so $100 is `100000000`).
+Tier 0 is four HYPE markets: at or above $56 and $64 on Dec 15, $60 on Dec 22 (opening price 0.46), and $58 on Dec 31. `TIER=0` creates those four. `SEED-PLAN.md` was not in this checkout, so the other opening prices are the `yes` field from `src/data/launch-catalog.json` (for example BTC Dec 15 is 0.48). The three HYPE strikes that are not in that file open at 0.50. Edit the JSON before you sign if you want different openings.
+
+Defaults, each overridable by env before you sign:
+
+| Env | Raw (6 decimals) | Meaning |
+| --- | --- | --- |
+| `SEED` | `750000000` | $750 of USDC per market |
+| `MARKET_CAP` | `5000000000` | $5,000 open-interest cap per market |
+| `GLOBAL_CAP` | `50000000000` | $50,000 across every market |
+| `WALLET_CAP` | `1000000000` | $1,000 per wallet per market |
+
+You pick the final numbers at deploy. The contract still rejects a seed under $100. Two presets sized for five markets:
+
+```bash
+# $250 seed
+SEED=250000000 MARKET_CAP=2500000000 WALLET_CAP=250000000 GLOBAL_CAP=12500000000
+
+# $500 seed
+SEED=500000000 MARKET_CAP=5000000000 WALLET_CAP=500000000 GLOBAL_CAP=25000000000
+```
+
+Tier 0 is four markets, so those seeds need $1,000 or $2,000 of USDC, inside the caps above.
 
 ## How much HYPE
 
@@ -25,7 +46,7 @@ A dry-run on 8 Dec 2026, against the live RPC, estimated a max fee of about 1.00
 - Exchange deploy: 5,120,163 gas, about 0.00512 HYPE.
 - Nineteen market creates, including the stand-in quote used by the dry-run: 22,751,202 gas, about 0.0228 HYPE.
 
-Together that is about 0.028 HYPE. Hold **0.5 HYPE** on the signer so a fee spike does not stall the run. You also need **$1,900 USDC** on that same address for the seeds (or less, if some markets are skipped).
+Together that is about 0.028 HYPE. Hold **0.5 HYPE** on the signer so a fee spike does not stall the run. You also need **$14,250 USDC** on that same address for the default seeds (or less, if some markets are skipped or you lower `SEED`).
 
 ## Dry-run (no signature, no broadcast)
 
@@ -70,7 +91,8 @@ The owner (and, for close, the resolver) can call these on the exchange. Use the
 
 - `setPaused(true)` stops new buys and splits. Merges, sells, and redeems stay open so people can exit.
 - `setPaused(false)` opens buys again.
-- `closeMarket(marketId, outcome)` settles a market after its end time. The winning outcome index is `0` or `1` on these binaries. Only the owner or the resolver can call it.
+- `closeMarket(marketId)` only stops trading. The owner or the resolver can call it. It sets the end time to now and does not pick a winner.
+- `settle(marketId, winner)` is what resolves the market, and only the resolver can call it, after the end time. The winning outcome index is `0` or `1` on these binaries.
 - `setGlobalCap` and `setWalletCap` change the test caps. A wallet cap of `0` turns that cap off.
 
 ## Before you open it to the public

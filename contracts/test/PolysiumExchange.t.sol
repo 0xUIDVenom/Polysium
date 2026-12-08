@@ -488,6 +488,45 @@ contract PolysiumExchangeTest is Test {
         _create(2, false, 1, 0);
     }
 
+    function test_minOrderIsOneQuoteOnBuyAndSplit() public {
+        uint256 id = _create(2, false, 0, 0);
+        vm.startPrank(alice);
+        vm.expectRevert(PolysiumExchange.OrderTooSmall.selector);
+        ex.buy(id, 0, UNIT - 1, 0);
+        vm.expectRevert(PolysiumExchange.OrderTooSmall.selector);
+        ex.split(id, UNIT - 1);
+        ex.buy(id, 0, UNIT, 0);
+        ex.split(id, UNIT);
+        vm.stopPrank();
+        assertGt(ex.balanceOf(ex.tokenId(id, 0), alice), 0);
+    }
+
+    function test_buyRevertsWhenPostTradePriceLeavesTheBand() public {
+        uint256 id = _create(2, false, 0, 0);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.BadPrice.selector);
+        ex.buy(id, 0, 100_000 * UNIT, 0);
+        assertEq(ex.priceWad(id, 0), ex.priceWad(id, 1));
+    }
+
+    function test_sellRevertsWhenPostTradePriceLeavesTheBand() public {
+        uint256 id = _create(2, false, 0, 0);
+        vm.startPrank(alice);
+        ex.split(id, 1_000 * UNIT);
+        uint256 size = 20_000 * UNIT;
+        for (uint256 i; i < 80; i++) {
+            try ex.buy(id, 1, size, 0) {} catch {
+                if (size <= UNIT) break;
+                size = size / 2 < UNIT ? UNIT : size / 2;
+            }
+        }
+        vm.expectRevert(PolysiumExchange.BadPrice.selector);
+        ex.buy(id, 1, UNIT, 0);
+        vm.expectRevert(PolysiumExchange.BadPrice.selector);
+        ex.sell(id, 0, UNIT, 0);
+        vm.stopPrank();
+    }
+
     function test_quoteMustUseSixDecimals() public {
         BadDecimals bad = new BadDecimals();
         vm.expectRevert(PolysiumExchange.BadQuote.selector);

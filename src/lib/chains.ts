@@ -58,7 +58,8 @@ export const rpcUrl =
 export const walletConnectProjectId =
   (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined)?.trim() || "";
 
-export const COLLATERAL_SYMBOL = (import.meta.env.VITE_COLLATERAL_SYMBOL as string | undefined)?.trim() || "pUSD";
+/** USDC on Elysium mainnet (99901). pUSD only on Elysium testnet (99801). */
+export const COLLATERAL_SYMBOL = activeChain.id === 99801 ? "pUSD" : "USDC";
 export const COLLATERAL_DECIMALS = 6;
 
 const deployRaw = (import.meta.env.VITE_DEPLOY_BLOCK as string | undefined)?.trim() || "";

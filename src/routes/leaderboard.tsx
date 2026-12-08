@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
 import { useCallerBoard, useLeaderboard } from "@/lib/social/hooks";
+import { demoMode } from "@/lib/demo";
 import { DEMO_YOU } from "@/lib/social/types";
 
 export const Route = createFileRoute("/leaderboard")({
@@ -38,7 +39,11 @@ function BoardPage() {
             ))}
           </tbody>
         </table>
-        {!visible.length ? <p className="mt-4 text-sm text-muted">No rows yet.</p> : null}
+        {!visible.length ? (
+          <p className="mt-4 text-sm text-muted">
+            {demoMode ? "No rows yet." : "No onchain PnL or volume to rank yet. This launch does not invent a leaderboard."}
+          </p>
+        ) : null}
       </div>
       <p className="mt-4 rounded-xl border border-line bg-surface px-3 py-2 text-sm">You · {DEMO_YOU.slice(0, 6)}…{DEMO_YOU.slice(-3)}</p>
     </Shell>

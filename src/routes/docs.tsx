@@ -49,20 +49,20 @@ function DocsPage() {
             Each market is a complete set. Splitting 1 quote token mints one share of every outcome. Merging a full set returns 1 quote token. The price of an outcome is its reserve weight: price_i = (1 / r_i) / sum(1 / r_j). Prices sit between 1% and 99% and sum to 1.
           </p>
           <p className="mt-3">
-            You buy and sell shares against those reserves. After the market's end time, buys and sells stop. Merge and redeem stay open. A pause stops new buys and splits. Sells, merges, and redeems stay open so a position can be closed.
+            You buy and sell shares against those reserves. A buy or a sell that would move any outcome outside 1¢–99¢ reverts. The smallest buy or split is 1 USDC. After the market's end time, buys and sells stop. Merge and redeem stay open. A pause stops new buys and splits. Sells, merges, and redeems stay open so a position can be closed.
           </p>
 
           <h2 id="fees" className="mt-10 text-xl font-semibold text-fg">Fees</h2>
-          <p className="mt-3">The trading fee on this launch is 0.</p>
+          <p className="mt-3">The trading fee on this launch is 0. There is no function that changes it.</p>
 
           <h2 id="caps" className="mt-10 text-xl font-semibold text-fg">Caps</h2>
           <p className="mt-3">
-            The deploy script's test-phase defaults are a $2,000 global cap, $200 per market, and $100 per wallet. These are limits the owner sets on the exchange. They are not a balance or a volume figure. The owner can raise them later.
+            The deploy script defaults, which the owner can override at deploy, are a $750 seed, a $5,000 cap per market, a $50,000 global cap, and $1,000 per wallet. These are limits, not a balance or a volume figure.
           </p>
 
           <h2 id="resolution" className="mt-10 text-xl font-semibold text-fg">Resolution</h2>
           <p className="mt-3">
-            After the end time, the owner or the resolver calls closeMarket with the winning outcome. There is no dispute module. A void, when the rules allow it, pays 1 divided by the number of outcomes and does not charge a fee.
+            closeMarket only stops trading. The owner or the resolver can call it, and it sets the end time to now. It does not pick a winner. The resolver calls settle(id, winner) after the end time. That call is what resolves the market. There is no dispute module. A void, when the rules allow it, pays 1 divided by the number of outcomes. The fee on a void is 0.
           </p>
 
           <h2 id="risks" className="mt-10 text-xl font-semibold text-fg">Risks</h2>
@@ -110,10 +110,10 @@ function DocsPage() {
           </p>
 
           <h2 id="faq" className="mt-10 text-xl font-semibold text-fg">FAQ</h2>
-          <Faq q="What is the fee?" a="0 on this launch." />
+          <Faq q="What is the fee?" a="0. There is no setter. Gas is HYPE and is not a Polysium fee." />
           <Faq q="Is there a vault or a fee collector?" a="No. This launch is the exchange. A vault and a collector are not deployed and are not part of trading." />
           <Faq q="When do markets show on the site?" a="When the exchange address is set and the markets exist onchain. Until then the home says Launching soon." />
-          <Faq q="Who resolves a market?" a="The owner or the resolver address on that market, after the end time." />
+          <Faq q="Who resolves a market?" a="The resolver calls settle(id, winner) after the end time. closeMarket only stops trading. It does not choose the winner." />
           <Faq q="Has an outside firm reviewed the contracts?" a="No review is published. Read the source and the risk disclosure before you deposit." />
         </article>
       </div>

@@ -1,14 +1,12 @@
 import type { PrivyClientConfig } from "@privy-io/react-auth";
 import { activeChain, elysium, elysiumTestnet } from "@/lib/chains";
 
-const PUBLIC_APP_ID = "cmxf1z7i300go0hjpohpj8sns";
-
 /**
- * The public app id is the default. Set VITE_PRIVY_APP_ID to override it.
- * An empty value turns Privy off and the injected-wallet dialog stays.
+ * Privy turns on only when VITE_PRIVY_APP_ID is set (Vercel holds the Polysium app id).
+ * An unset or empty value leaves the injected-wallet dialog and skips X account linking.
  */
-const fromEnv = (import.meta.env.VITE_PRIVY_APP_ID as string | undefined)?.trim();
-export const privyAppId = fromEnv === undefined ? PUBLIC_APP_ID : fromEnv;
+const fromEnv = (import.meta.env.VITE_PRIVY_APP_ID as string | undefined)?.trim() ?? "";
+export const privyAppId = fromEnv;
 export const privyEnabled = privyAppId.length > 0;
 
 const otherChain = activeChain.id === elysium.id ? elysiumTestnet : elysium;

@@ -53,6 +53,13 @@ export const exchangeAbi = [
   },
   {
     type: "function",
+    name: "volume",
+    stateMutability: "view",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
     name: "totalTvl",
     stateMutability: "view",
     inputs: [],

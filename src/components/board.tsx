@@ -197,9 +197,6 @@ export function HomeBoard() {
       {catalog.status === "loading" ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 8 }).map((_, i) => <div key={i} className="shimmer h-52 rounded-xl" />)}</div>
       ) : null}
-      {catalog.status === "unconfigured" ? (
-        <p className="rounded-xl border border-line px-4 py-10 text-center text-sm text-muted">Launching soon.</p>
-      ) : null}
       {catalog.status === "error" ? (
         <div className="rounded-xl border border-line px-4 py-10 text-center">
           <p>Couldn't load markets.</p>

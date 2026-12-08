@@ -4,8 +4,12 @@ import { toast } from "sonner";
 import type { Market } from "@/lib/markets";
 import { demoMode } from "@/lib/demo";
 import { useDemoBook } from "@/lib/demo-book";
+import { useAccount, useWalletClient } from "wagmi";
+import { useQuery } from "@tanstack/react-query";
 import { useActivity, useCalls, useComments, useHolders, useSocialRefresh } from "@/lib/social/hooks";
 import { socialSource } from "@/lib/social/store";
+import { listMarketComments, postMarketComment } from "@/lib/social/api.server";
+import { commentMessage, shareOnX } from "@/lib/social/messages";
 import { COMMENT_MAX, THESIS_MAX } from "@/lib/social/types";
 import { CallCard, handleOf } from "@/components/social/ui";
 
@@ -17,6 +21,13 @@ function sideOf(market: Market, outcome: number): "yes" | "no" | "up" | "down" {
 export function MarketSocial({ market }: { market: Market }) {
   const calls = useCalls(market.id);
   const comments = useComments(market.id);
+  const liveComments = useQuery({
+    queryKey: ["live-comments", market.id],
+    queryFn: () => listMarketComments({ data: market.id }),
+    enabled: !demoMode,
+  });
+  const { address } = useAccount();
+  const { data: wallet } = useWalletClient();
   const holders = useHolders(market.id);
   const activity = useActivity(market.id);
   const refresh = useSocialRefresh();
@@ -45,6 +56,8 @@ export function MarketSocial({ market }: { market: Market }) {
     return () => window.removeEventListener("polysium:compose", onCompose);
   }, []);
 
+  const liveList = liveComments.data?.comments ?? [];
+  const commentCount = demoMode ? (comments.data?.length ?? 0) : liveList.length;
   const shown = useMemo(() => {
     const list = comments.data ?? [];
     return filter === "holders" ? list.filter((comment) => comment.holder || !comment.parentId) : list;
@@ -52,7 +65,7 @@ export function MarketSocial({ market }: { market: Market }) {
 
   const tabs = [
     ["calls", `Callouts (${count})`],
-    ["comments", `Comments (${comments.data?.length ?? 0})`],
+    ["comments", `Comments (${commentCount})`],
     ["holders", "Holders"],
     ["activity", "Activity"],
   ] as const;
@@ -82,31 +95,62 @@ export function MarketSocial({ market }: { market: Market }) {
       ) : null}
       {tab === "comments" ? (
         <div className="mt-3 space-y-3">
-          <div className="flex gap-2 text-xs">
-            <button className={filter === "holders" ? "font-semibold" : "text-muted"} onClick={() => setFilter("holders")}>Holders</button>
-            <button className={filter === "all" ? "font-semibold" : "text-muted"} onClick={() => setFilter("all")}>All</button>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button className={`min-h-11 px-2 ${filter === "holders" ? "font-semibold text-fg" : "text-muted"}`} onClick={() => setFilter("holders")}>Holders</button>
+            <button className={`min-h-11 px-2 ${filter === "all" ? "font-semibold text-fg" : "text-muted"}`} onClick={() => setFilter("all")}>All</button>
+            <button
+              className="ml-auto min-h-11 rounded-lg border border-line px-3"
+              onClick={() => shareOnX(market.title, `${window.location.origin}/market/${market.id}`)}
+            >
+              Share on X
+            </button>
           </div>
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              const result = socialSource().postComment({ marketId: market.id, body, holder: Boolean(held) });
-              if (result.error) {
-                toast.error(result.error === "TOO_LONG" ? "Comment is too long." : result.error);
-                return;
-              }
-              setBody("");
-              refresh();
+              void (async () => {
+                if (!demoMode) {
+                  if (!address || !wallet) {
+                    toast.error("Connect a wallet to comment.");
+                    return;
+                  }
+                  const message = commentMessage(market.id, "", body.trim());
+                  const signature = await wallet.signMessage({ message });
+                  const result = await postMarketComment({
+                    data: { address, signature, marketId: market.id, body, holderSide: held ? "yes" : undefined },
+                  });
+                  if (result.error) {
+                    toast.error(result.error);
+                    return;
+                  }
+                  setBody("");
+                  void liveComments.refetch();
+                  return;
+                }
+                const result = socialSource().postComment({ marketId: market.id, body, holder: Boolean(held) });
+                if (result.error) {
+                  toast.error(result.error === "TOO_LONG" ? "Comment is too long." : result.error);
+                  return;
+                }
+                setBody("");
+                refresh();
+              })();
             }}
           >
-            <textarea value={body} maxLength={COMMENT_MAX} onChange={(event) => setBody(event.target.value)} placeholder="Comment" className="h-20 w-full rounded-xl border border-line bg-surface p-3 text-sm" />
-            <button className="mt-2 h-9 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink">Post</button>
+            <textarea value={body} maxLength={COMMENT_MAX} onChange={(event) => setBody(event.target.value)} placeholder={demoMode ? "Comment" : "Comment with your wallet"} className="h-20 w-full rounded-xl border border-line bg-surface p-3 text-sm" />
+            <button className="mt-2 min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink">Post</button>
           </form>
-          {shown.filter((comment) => !comment.parentId).map((comment) => (
+          {!demoMode && !liveComments.data?.configured ? <p className="text-sm text-muted">Comments need a database. None are stored in this preview.</p> : null}
+          {(demoMode ? shown : liveList).filter((comment) => !comment.parentId).map((comment) => (
             <div key={comment.id} className="rounded-xl border border-line p-3 text-sm">
-              <p className="text-xs text-faint">{handleOf(comment.author)}</p>
-              <p className="mt-1">{comment.body}</p>
-              {shown.filter((reply) => reply.parentId === comment.id).map((reply) => (
-                <p key={reply.id} className="mt-2 border-l border-line pl-3 text-muted">{reply.body}</p>
+              <p className="text-xs text-faint">
+                {"xHandle" in comment && comment.xHandle ? `@${comment.xHandle}` : handleOf(comment.author)}
+                {"holderSide" in comment && comment.holderSide ? ` · holds ${comment.holderSide}${comment.holderShares ? ` ${comment.holderShares}` : ""}` : ""}
+                {"createdAt" in comment && comment.createdAt ? ` · ${new Date(comment.createdAt).toLocaleString()}` : ""}
+              </p>
+              <p className="mt-1 break-words">{comment.body}</p>
+              {(demoMode ? shown : liveList).filter((reply) => reply.parentId === comment.id).map((reply) => (
+                <p key={reply.id} className="mt-2 border-l border-line pl-3 break-words text-muted">{reply.body}</p>
               ))}
             </div>
           ))}

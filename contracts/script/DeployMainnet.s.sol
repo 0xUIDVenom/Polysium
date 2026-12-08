@@ -11,13 +11,13 @@ interface IQuoteMeta {
 /// @notice Owner-run Elysium mainnet deploy. No private key is read.
 /// The owner signs with a Ledger (`--ledger`) or an interactive prompt (`--interactive`).
 ///
-/// Test-phase defaults: $2,000 global, $200 per market (passed to createMarket), $100 per wallet.
-/// Raise them only after the public-launch checklist in docs/DEPLOY-MAINNET.md.
+/// Launch defaults from LAUNCH-PARAMS. The owner can override each one with an env var.
+/// GLOBAL_CAP=50000000000 ($50,000). WALLET_CAP=1000000000 ($1,000).
 contract DeployMainnet is Script {
     uint256 constant UNIT = 1e6;
     address constant DEFAULT_QUOTE = 0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65;
-    uint256 constant DEFAULT_GLOBAL = 2_000 * UNIT;
-    uint256 constant DEFAULT_WALLET = 100 * UNIT;
+    uint256 constant DEFAULT_GLOBAL = 50_000 * UNIT;
+    uint256 constant DEFAULT_WALLET = 1_000 * UNIT;
     uint256 constant MAX_GLOBAL = 100_000 * UNIT;
 
     function run() external {

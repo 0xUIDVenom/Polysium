@@ -24,7 +24,7 @@ function FeedPage() {
         <div className="mt-4 space-y-3">
           {rows.map((call) => <CallCard key={call.id} call={call} />)}
           {!rows.length && mode === "following" ? <TopCallersCard /> : null}
-          {!rows.length && mode === "global" ? <p className="text-sm text-muted">No calls yet.</p> : null}
+          {!rows.length && mode === "global" ? <p className="text-sm text-muted">No posts from people you can verify. Follow a wallet after you connect.</p> : null}
         </div>
       </div>
     </Shell>

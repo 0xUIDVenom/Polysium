@@ -1,9 +1,6 @@
 import { usePrivy } from "@privy-io/react-auth";
 import { useAccount, useDisconnect } from "wagmi";
 import { Link } from "@tanstack/react-router";
-import { demoMode } from "@/lib/demo";
-import { useDemoBook } from "@/lib/demo-book";
-
 export function solanaAddress(user: { linkedAccounts: { type: string; address?: string; chainType?: string }[] } | null) {
   const row = user?.linkedAccounts.find((account) => account.type === "wallet" && account.chainType === "solana");
   return row?.address ?? "";
@@ -30,14 +27,6 @@ export function PrivyAccount({
   if (!authenticated) {
     return (
       <div className="flex items-center gap-2">
-        {demoMode ? (
-          <button
-            className="hidden h-10 rounded-full border border-line px-3 text-sm font-semibold sm:inline"
-            onClick={() => useDemoBook.getState().enter()}
-          >
-            Continue in demo
-          </button>
-        ) : null}
         <button
           onClick={() => login()}
           className="h-10 rounded-full bg-primary px-4 text-sm font-semibold text-primary-ink"

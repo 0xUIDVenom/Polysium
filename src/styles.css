@@ -46,6 +46,16 @@
   }
 }
 
+h1, h2, h3, p, a, button, span {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .card-lift {
+    min-width: 0;
+  }
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

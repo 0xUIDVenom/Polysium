@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
 import { TradeTicket } from "@/components/trade";
@@ -6,11 +7,19 @@ import { PriceChart } from "@/components/price-chart";
 import { AssetIcon } from "@/components/asset-icon";
 import { categoryLabel, compactUsd, type Market } from "@/lib/markets";
 import { useCatalog } from "@/lib/catalog";
-import { demoMode } from "@/lib/demo";
-import { useDemoBook } from "@/lib/demo-book";
+import { readPriceHistory } from "@/lib/onchain";
+import { buyTarget } from "@/lib/outcome-side";
 import { MarketSocial } from "@/components/social/market-panel";
 
 const ranges = ["1H", "6H", "1D", "1W", "1M", "ALL"] as const;
+
+function chartSeries(market: Market, history: Map<number, number[]> | undefined, take: number) {
+  return market.outcomes.slice(0, 4).map((outcome, index) => {
+    const logged = history?.get(index) ?? [];
+    const data = logged.length ? [...logged, outcome.price] : outcome.history;
+    return { name: outcome.name, data: data.slice(-take) };
+  });
+}
 
 export const Route = createFileRoute("/market/$id")({
   head: () => ({
@@ -32,6 +41,12 @@ export const Route = createFileRoute("/market/$id")({
 function MarketBody({ id }: { id: string }) {
   const catalog = useCatalog();
   const market = catalog.get(id);
+  const priceHistory = useQuery({
+    queryKey: ["polysium-price-history", market?.onchainId],
+    enabled: market?.onchainId != null,
+    queryFn: () => readPriceHistory(market!.onchainId!),
+    staleTime: 30_000,
+  });
   const [outcomeId, setOutcomeId] = useState("");
   const [range, setRange] = useState<(typeof ranges)[number]>("ALL");
   const [tab, setTab] = useState<"rules" | "context">("rules");
@@ -49,11 +64,7 @@ function MarketBody({ id }: { id: string }) {
     if (market?.layout !== "updown") return;
     const timer = window.setInterval(() => {
       setNow(Date.now());
-      setSpot((value) => {
-        const base = value ?? market.spot ?? 0;
-        const next = base * (1 + (Math.random() - 0.48) * 0.0004);
-        return Math.round(next * 100) / 100;
-      });
+      setSpot((value) => value ?? market.spot ?? null);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [market]);
@@ -70,8 +81,15 @@ function MarketBody({ id }: { id: string }) {
   if (!market) {
     return (
       <div>
-        <p className="text-muted">That market is not on the board.</p>
-        <Link to="/" className="mt-4 inline-block text-primary">Back to markets</Link>
+        <h1 className="text-2xl font-semibold">Launching soon</h1>
+        <p className="mt-2 text-sm text-muted">That market is not on the board yet.</p>
+        <section className="mx-auto mt-6 max-w-xl rounded-xl border border-line bg-surface p-4 text-left">
+          <h2 className="text-sm font-semibold">Comments</h2>
+          <p className="mt-2 text-sm text-muted">No comments. A wallet signature is required, and nothing is stored until a database is configured.</p>
+          <textarea disabled placeholder="Comment with your wallet" className="mt-3 h-20 w-full rounded-xl border border-line bg-bg p-3 text-sm" />
+          <button disabled className="mt-2 min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink opacity-60">Post</button>
+        </section>
+        <Link to="/" className="mt-4 inline-flex min-h-11 items-center text-primary">Back to markets</Link>
       </div>
     );
   }
@@ -101,7 +119,7 @@ function MarketBody({ id }: { id: string }) {
         </div>
         <div className="mt-3 rounded-xl border border-line bg-surface p-3">
           <PriceChart
-            series={market.outcomes.slice(0, 4).map((outcome) => ({ name: outcome.name, data: outcome.history.slice(-take) }))}
+            series={chartSeries(market, priceHistory.data, take)}
             height={300}
           />
         </div>
@@ -115,10 +133,10 @@ function MarketBody({ id }: { id: string }) {
                 <p className="text-xs text-faint tabular-nums">{compactUsd(market.volume / market.outcomes.length)} Vol</p>
               </button>
               <span className="w-16 text-right text-2xl font-semibold tabular-nums">{Math.round(outcome.price)}%</span>
-              <button onClick={() => setOutcomeId(outcome.id)} className="btn-yes h-10 bg-yes px-3 text-sm font-semibold text-yes-fg">
+              <button onClick={() => setOutcomeId(buyTarget(market.outcomes, outcome.id, "yes"))} className="btn-yes h-10 bg-yes px-3 text-sm font-semibold text-yes-fg">
                 Buy Yes {cents(outcome.price)}¢
               </button>
-              <button onClick={() => setOutcomeId(outcome.id)} className="btn-no h-10 bg-no px-3 text-sm font-semibold text-no-fg">
+              <button onClick={() => setOutcomeId(buyTarget(market.outcomes, outcome.id, "no"))} className="btn-no h-10 bg-no px-3 text-sm font-semibold text-no-fg">
                 Buy No {cents(Math.max(0.1, 100 - outcome.price))}¢
               </button>
             </li>
@@ -136,12 +154,12 @@ function MarketBody({ id }: { id: string }) {
           </div>
           <div className="rounded-xl border border-line bg-surface p-4">
             <p className="text-xs text-faint">Resolver</p>
-            <p className="mt-2 text-sm">{demoMode ? "Demo resolver" : "Set per market on the exchange"}</p>
+            <p className="mt-2 text-sm">Set per market on the exchange.</p>
           </div>
         </div>
       </article>
       <div className="lg:col-span-4">
-        <div className="lg:sticky lg:top-24 space-y-4">
+        <div className="fixed inset-x-0 bottom-14 z-30 max-h-[46vh] overflow-y-auto border-t border-line bg-bg p-3 lg:static lg:bottom-auto lg:z-auto lg:max-h-none lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:sticky lg:top-24 space-y-4">
           <TradeTicket market={market} outcomeId={outcomeId} onOutcome={setOutcomeId} />
           <Link to="/invest" className="block rounded-xl border border-line bg-surface p-3 text-sm">
             <p className="font-semibold">Related perps</p>
@@ -177,9 +195,6 @@ function UpDown({
   setBookOpen: (value: boolean) => void;
 }) {
   const catalog = useCatalog();
-  const buy = useDemoBook((s) => s.buy);
-  const enter = useDemoBook((s) => s.enter);
-  const entered = useDemoBook((s) => s.entered);
   const windowMs = (market.windowMin ?? 5) * 60 * 1000;
   const remain = windowMs - (now % windowMs);
   const mins = Math.floor(remain / 60000);
@@ -192,12 +207,6 @@ function UpDown({
     const date = new Date(now - remain + step * windowMs);
     return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
   });
-
-  function tap(spend: number) {
-    if (!entered) enter();
-    const error = buy(market.id, 0, up, spend);
-    if (error) return;
-  }
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-12">
@@ -224,9 +233,6 @@ function UpDown({
           <PriceChart series={[{ name: "Price", data: path }]} mode="price" target={target} height={280} />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {["↑", "↓", "↑", "↑", "↓"].map((arrow, index) => (
-            <span key={index} className={`rounded-full px-2 py-0.5 text-xs ${arrow === "↑" ? "bg-yes/30 text-up" : "bg-no/30 text-down"}`}>{arrow}</span>
-          ))}
           {slots.map((slot) => (
             <span key={slot} className="rounded-full bg-surface-2 px-2 py-0.5 text-xs tabular-nums">{slot}</span>
           ))}
@@ -245,39 +251,7 @@ function UpDown({
         <MarketSocial market={market} />
       </article>
       <aside className="space-y-3 lg:col-span-4 lg:sticky lg:top-24">
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <div className="flex items-center gap-2">
-            <AssetIcon market={market} className="size-8" />
-            <div>
-              <p className="text-sm font-semibold">{market.title}</p>
-              <p className="text-xs text-up">Up</p>
-            </div>
-          </div>
-          <div className="mt-3 flex gap-3 text-sm">
-            <span className="font-semibold">Buy</span>
-            <span className="text-muted">Sell</span>
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button className="btn-yes h-11 bg-yes text-sm font-semibold text-yes-fg">Up {cents(up)}¢</button>
-            <button className="btn-no h-11 bg-surface-2 text-sm font-semibold text-muted">Down {cents(100 - up)}¢</button>
-          </div>
-          <button
-            onClick={() => tap(10)}
-            className="mt-3 h-11 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink"
-          >
-            {entered ? "Trade" : "Continue in demo"}
-          </button>
-          <p className="mt-4 text-sm font-semibold">One-tap buy</p>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {[5, 25, 100].map((amount) => (
-              <button key={amount} onClick={() => tap(amount)} className="btn-chip h-16 bg-surface-2">
-                <span className="block text-sm font-semibold">${amount}</span>
-                <span className="text-[11px] text-up">win ${Math.round(amount / (up / 100)).toLocaleString("en-US")}</span>
-              </button>
-            ))}
-          </div>
-          <p className="mt-3 text-center text-[11px] text-faint">By trading, you accept the market rules.</p>
-        </div>
+        <TradeTicket market={market} />
         <ul className="space-y-1">
           {peers.map((item) => (
             <li key={item.id}>

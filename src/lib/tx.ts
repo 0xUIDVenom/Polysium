@@ -15,7 +15,8 @@ const LABELS: Record<string, string> = {
   FeeTooHigh: "That fee is above the launch limit.",
   SeedTooSmall: "The seed is too small.",
   BadOutcome: "That outcome does not exist.",
-  BadPrice: "That opening price is out of range.",
+  BadPrice: "That trade would move a price outside 1¢–99¢.",
+  OrderTooSmall: "Minimum order is 1.",
   BadQuote: "The collateral token must use 6 decimals.",
   ZeroAddress: "A required address is missing.",
 };
@@ -43,7 +44,7 @@ export function explainTxError(err: unknown): string {
   return "Transaction failed.";
 }
 
-/** Positive decimal with at most 6 places. Rejects dust under 0.01. */
+/** Positive decimal with at most 6 places. Matches the onchain minimum of 1 quote unit. */
 export function parseTradeAmount(raw: string): { ok: true; units: bigint } | { ok: false; message: string } {
   const text = raw.trim();
   if (!text) return { ok: false, message: "Enter an amount." };
@@ -53,6 +54,6 @@ export function parseTradeAmount(raw: string): { ok: true; units: bigint } | { o
   }
   const [whole, frac = ""] = text.split(".");
   const units = BigInt(whole) * 1_000_000n + BigInt((frac + "000000").slice(0, 6));
-  if (units < 10_000n) return { ok: false, message: "Minimum is 0.01." };
+  if (units < 1_000_000n) return { ok: false, message: "Minimum order is 1." };
   return { ok: true, units };
 }

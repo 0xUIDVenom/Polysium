@@ -38,15 +38,10 @@ export function resolveDemo(env: DemoEnv): boolean {
   return true;
 }
 
-const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+/** The app does not run a demo book. resolveDemo remains for the old gate tests. */
+export const demoMode = false;
 
-export const demoMode = resolveDemo({
-  demo: metaEnv.VITE_DEMO,
-  chain: metaEnv.VITE_CHAIN,
-  exchange: metaEnv.VITE_EXCHANGE_ADDRESS,
-});
-
-export const DEMO_CASH = 1_000;
+export const DEMO_CASH = 0;
 
 function hash(seed: string) {
   let h = 2166136261;

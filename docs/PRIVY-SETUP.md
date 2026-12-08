@@ -1,6 +1,6 @@
 # Privy login
 
-The public app id is `cmxf1z7i300go0hjpohpj8sns`. It is the default in `.env.example` and in the app. Set `VITE_PRIVY_APP_ID` to override it. Set it to an empty value to keep the injected-wallet dialog (MetaMask, Rabby, OKX) and skip Privy. The build still succeeds either way.
+The app reads `VITE_PRIVY_APP_ID` and does not embed an app id. Vercel sets that variable to the Polysium Privy app. When the variable is missing or empty, Privy stays off: login uses injected wallets only, and profile pages do not offer X linking. The build still succeeds either way.
 
 Trading stays on the Elysium EVM wallet. A linked Solana wallet (Phantom, Solflare, Backpack) is identity only. The account menu says so and shows the Solana address when one is linked. People without an EVM wallet get an embedded Elysium wallet on login.
 

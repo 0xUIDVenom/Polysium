@@ -6,12 +6,10 @@ import { CATEGORIES, categoryLabel } from "@/lib/markets";
 import { activeChain, COLLATERAL_SYMBOL, mainnetBeta } from "@/lib/chains";
 import { CatalogProvider, useCatalog } from "@/lib/catalog";
 import { useConnectDialog } from "@/lib/connect";
-import { demoMode } from "@/lib/demo";
-import { useDemoBook } from "@/lib/demo-book";
 import { namedWallets } from "@/lib/wagmi";
 import { Mark } from "@/components/mark";
 import { PrivyAccount } from "@/components/privy-account";
-import { LiveTicker, NotificationBell } from "@/components/social/ui";
+import { NotificationBell } from "@/components/social/ui";
 import { captureReferral } from "@/lib/social/referral";
 import { privyEnabled } from "@/lib/privy";
 import { CategoryIcon } from "@/components/asset-icon";
@@ -151,11 +149,6 @@ function Frame({ children }: { children: ReactNode }) {
                     <Link to="/portfolio" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
                       Portfolio
                     </Link>
-                    {import.meta.env.VITE_DEMO === "true" ? (
-                      <Link to="/profile/$address" params={{ address: "demo-you" }} className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
-                        Profile
-                      </Link>
-                    ) : null}
                     <Link to="/leaderboard" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
                       Leaderboard
                     </Link>
@@ -172,9 +165,6 @@ function Frame({ children }: { children: ReactNode }) {
               </button>
             )}
             <span className="rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-glow uppercase">Beta</span>
-            {demoMode ? (
-              <span className="rounded-md border border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase">Demo</span>
-            ) : null}
             <Link to="/docs" aria-label="Help" className="grid size-10 place-items-center text-muted hover:text-fg">
               <CircleHelp className="size-4" />
             </Link>
@@ -277,18 +267,13 @@ function Frame({ children }: { children: ReactNode }) {
           </div>
         ) : null}
       </header>
-      <LiveTicker />
       <main className="mx-auto min-w-0 max-w-7xl px-4 py-4 pb-20">{children}</main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Mobile">
         <Link to="/" className="grid place-items-center text-xs font-semibold text-muted">Home</Link>
         <button className="text-xs font-semibold text-muted" onClick={() => searchRef.current?.focus()}>Search</button>
         <Link to="/feed" className="grid place-items-center text-xs font-semibold text-muted">Feed</Link>
         <Link to="/leaderboard" className="grid place-items-center text-xs font-semibold text-muted">Board</Link>
-        {import.meta.env.VITE_DEMO === "true" ? (
-          <Link to="/profile/$address" params={{ address: "demo-you" }} className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
-        ) : (
-          <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
-        )}
+        <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
       </nav>
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between">
@@ -409,17 +394,6 @@ function ConnectCard({ onClose }: { onClose: () => void }) {
         <p className="mt-2 text-sm text-muted">
           {activeChain.name} · chain {activeChain.id}. Gas is HYPE. Collateral is {COLLATERAL_SYMBOL}.
         </p>
-        {demoMode ? (
-          <button
-            className="mt-5 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink"
-            onClick={() => {
-              useDemoBook.getState().enter();
-              onClose();
-            }}
-          >
-            Continue in demo
-          </button>
-        ) : null}
         <div className="mt-5 space-y-2">
           {namedWallets.map((wallet) => {
             const connector = connectors.find((item) => item.id === wallet.id);

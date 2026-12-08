@@ -65,9 +65,13 @@ contract Deploy is Script {
         vm.serializeAddress(json, "quote", address(quote));
         vm.serializeAddress(json, "resolver", resolver);
         string memory out = vm.serializeUint(json, "deployBlock", vm.getBlockNumber());
-        string memory path = string.concat("../deployments/", vm.toString(block.chainid), ".json");
-        vm.writeJson(out, path);
-        console2.log("wrote", path);
+        string memory chain = vm.toString(block.chainid);
+        string memory deploymentsPath = string.concat("../deployments/", chain, ".json");
+        string memory publicPath = string.concat("../public/deployments/", chain, ".json");
+        vm.writeJson(out, deploymentsPath);
+        vm.writeJson(out, publicPath);
+        console2.log("wrote", deploymentsPath);
+        console2.log("wrote", publicPath);
     }
 
     function _binary(

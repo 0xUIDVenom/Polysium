@@ -1,4 +1,3 @@
-import { demoMode } from "@/lib/demo";
 import { demoSocialSeed, profileBy, type DemoSocialSeed } from "@/lib/social/demo-seed";
 import { callerStats } from "@/lib/social/score";
 import {
@@ -282,7 +281,5 @@ const empty = (): SocialSource => ({
 });
 
 export function socialSource(): SocialSource {
-  if (demoMode) return demoSource();
-  if ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SOCIAL_API === "true") return empty();
   return empty();
 }

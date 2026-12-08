@@ -2,9 +2,6 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAccount } from "wagmi";
 import { exchangeConfigured } from "@/lib/chains";
-import { catalogRows } from "@/lib/catalog-source";
-import { buildDemoMarkets, demoMode } from "@/lib/demo";
-import { useDemoBook } from "@/lib/demo-book";
 import type { Market } from "@/lib/markets";
 import { readBoard } from "@/lib/onchain";
 
@@ -55,10 +52,9 @@ export function useCatalog() {
 
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const { address } = useAccount();
-  const positions = useDemoBook((s) => s.positions);
   const query = useQuery({
     queryKey: ["polysium-board", address ?? "anon"],
-    enabled: exchangeConfigured && !demoMode,
+    enabled: exchangeConfigured,
     queryFn: () => readBoard(address),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
@@ -67,24 +63,6 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   });
 
   const value = useMemo<Catalog>(() => {
-    if (demoMode) {
-      const list = buildDemoMarkets(Date.now(), catalogRows()).map((market) => ({
-        ...market,
-        outcomes: market.outcomes.map((outcome, index) => {
-          const held = positions.find((row) => row.marketId === market.id && row.outcome === index);
-          return { ...outcome, shares: BigInt(Math.round((held?.shares ?? 0) * 1e6)) };
-        }),
-      }));
-      return {
-        source: "demo",
-        status: "ready",
-        markets: list,
-        get: (id) => list.find((market) => market.id === id),
-        search: (q) => searchOf(list, q),
-        byCategory: (slug) => categoryOf(list, slug),
-        refetch: () => undefined,
-      };
-    }
     if (!exchangeConfigured) return empty;
     if (query.isPending && !query.data) {
       return { ...empty, status: "loading" };
@@ -104,7 +82,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         void query.refetch();
       },
     };
-  }, [positions, query]);
+  }, [query]);
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }

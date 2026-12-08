@@ -30,6 +30,8 @@ export type Market = {
   settled?: boolean;
   voided?: boolean;
   winner?: number;
+  /** Unix seconds. Buys and sells stop at this time. */
+  endsAt?: number;
   resolutionSource?: string;
   layout?: "binary" | "multi" | "sports" | "updown";
   spot?: number;

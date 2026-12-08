@@ -5,9 +5,8 @@ import { erc20Abi } from "viem";
 import { Shell } from "@/components/shell";
 import { useCatalog } from "@/lib/catalog";
 import { COLLATERAL_SYMBOL, quoteAddress } from "@/lib/chains";
-import { demoMode } from "@/lib/demo";
-import { useDemoBook } from "@/lib/demo-book";
 import { money } from "@/lib/markets";
+import { canRedeemPosition } from "@/lib/outcome-side";
 import { RedeemButton } from "@/components/chain-ticket";
 
 export const Route = createFileRoute("/portfolio")({
@@ -30,7 +29,6 @@ function PortfolioPage() {
 
 function Book() {
   const catalog = useCatalog();
-  const demoCash = useDemoBook((s) => s.cash);
   const { address, isConnected } = useAccount();
   const balance = useReadContract({
     address: quoteAddress || undefined,
@@ -45,8 +43,8 @@ function Book() {
       .filter((o) => (o.shares ?? 0n) > 0n)
       .map((o) => ({ market: m, outcome: o })),
   );
-  const available = demoMode ? demoCash : balance.data != null ? Number(formatUnits(balance.data, 6)) : null;
-  const signedIn = demoMode || isConnected;
+  const available = balance.data != null ? Number(formatUnits(balance.data, 6)) : null;
+  const signedIn = isConnected;
 
   return (
     <div>
@@ -97,7 +95,16 @@ function Book() {
                 {won ? <span className="rounded-md bg-yes px-2 py-1 text-xs font-semibold text-yes-fg">Won</span> : null}
                 {lost ? <span className="rounded-md bg-no px-2 py-1 text-xs font-semibold text-no-fg">Lost</span> : null}
                 {market.voided ? <span className="rounded-md bg-surface-2 px-2 py-1 text-xs font-semibold">Void</span> : null}
-                {(market.settled || market.voided) && market.onchainId != null ? <RedeemButton marketId={market.onchainId} /> : null}
+                {market.onchainId != null && canRedeemPosition({
+                  settled: market.settled,
+                  voided: market.voided,
+                  winner: market.winner,
+                  outcomeIndex: index,
+                  shares: outcome.shares ?? 0n,
+                }) ? <RedeemButton marketId={market.onchainId} /> : null}
+                {!market.settled && !market.voided ? (
+                  <p className="text-xs text-faint tabular-nums">Mark {Math.round(outcome.price)}¢</p>
+                ) : null}
               </li>
             );
           })}

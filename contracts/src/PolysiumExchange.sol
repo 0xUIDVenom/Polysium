@@ -30,6 +30,8 @@ contract PolysiumExchange {
     uint16 public constant MAX_FEE_BPS = 0;
     uint256 public constant MIN_RESERVE = 1e6;
     uint256 public constant MIN_SEED = 100e6;
+    /// @notice Smallest buy or split, in quote units (1 USDC at 6 decimals).
+    uint256 public constant MIN_ORDER = 1e6;
     /// @notice Opening price of outcome 0, in 1e18 wad. Pass 0 to open uniform.
     uint256 public constant MIN_PRICE_WAD = 0.01e18;
     uint256 public constant MAX_PRICE_WAD = 0.99e18;
@@ -153,6 +155,7 @@ contract PolysiumExchange {
     error CapExceeded();
     error Closed();
     error BadPrice();
+    error OrderTooSmall();
     error BadQuote();
 
     modifier nonReentrant() {
@@ -436,6 +439,7 @@ contract PolysiumExchange {
     function buy(uint256 id, uint8 outcome, uint256 investment, uint256 minShares) external nonReentrant {
         Market storage m = markets[id];
         _requireBuyOrSplit(m);
+        if (investment < MIN_ORDER) revert OrderTooSmall();
         uint256 shares = quoteBuy(id, outcome, investment);
         if (shares < minShares) revert Slippage();
         uint256 next = reserves[id][outcome] + investment - shares;
@@ -454,6 +458,7 @@ contract PolysiumExchange {
         walletCost[id][msg.sender] += investment;
         volume[id] += investment;
         _mint(msg.sender, tokenId(id, outcome), shares);
+        _boundPrices(id);
         emit Traded(id, msg.sender, outcome, true, investment, shares, priceWad(id, outcome));
     }
 
@@ -478,6 +483,7 @@ contract PolysiumExchange {
         volume[id] += proceeds;
         _payFee(m, fee);
         _push(msg.sender, net);
+        _boundPrices(id);
         emit Traded(id, msg.sender, outcome, false, proceeds, shares, priceWad(id, outcome));
     }
 
@@ -485,7 +491,7 @@ contract PolysiumExchange {
     function split(uint256 id, uint256 amount) external nonReentrant {
         Market storage m = markets[id];
         _requireBuyOrSplit(m);
-        require(amount > 0, "amount");
+        if (amount < MIN_ORDER) revert OrderTooSmall();
         _enforceCap(id, amount);
         _enforceWallet(id, msg.sender, amount);
         _pull(msg.sender, amount);
@@ -654,6 +660,15 @@ contract PolysiumExchange {
             acc = MulDiv.mulDiv(acc, afterR, beforeR);
         }
         return acc >= WAD;
+    }
+
+    /// @dev Every outcome price after the trade must stay in [0.01, 0.99].
+    function _boundPrices(uint256 id) internal view {
+        uint8 n = markets[id].outcomeCount;
+        for (uint8 j = 0; j < n; j++) {
+            uint256 p = priceWad(id, j);
+            if (p < MIN_PRICE_WAD || p > MAX_PRICE_WAD) revert BadPrice();
+        }
     }
 
     function _enforceCap(uint256 id, uint256 add) internal view {

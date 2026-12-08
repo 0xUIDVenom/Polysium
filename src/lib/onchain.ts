@@ -113,6 +113,7 @@ export function mapChainMarket(
     settled: summary.status === 1,
     voided: summary.status === 2,
     winner: summary.winner,
+    endsAt: Number(summary.endTime),
     hot: id < 4,
     live: summary.status === 0 && summary.endTime * 1000n < BigInt(Date.now() + 3 * 86400000),
   };
@@ -158,25 +159,82 @@ const tradedEvent = parseAbiItem(
 
 const LOG_SPAN = 2000n;
 
-async function logsFromDeployWindow(filter: { marketId?: bigint; trader?: Address }) {
-  if (!exchangeAddress) return [];
-  const latest = await publicClient.getBlockNumber();
-  let from = latest > LOG_SPAN ? latest - LOG_SPAN : 0n;
-  if (deployBlock > from) from = deployBlock;
-  if (from > latest) return [];
-  const logs = [];
-  for (let start = from; start <= latest; start += LOG_SPAN) {
-    const end = start + LOG_SPAN - 1n > latest ? latest : start + LOG_SPAN - 1n;
-    const chunk = await publicClient.getLogs({
-      address: exchangeAddress,
-      event: tradedEvent,
-      args: filter,
-      fromBlock: start,
-      toBlock: end,
-    });
-    logs.push(...chunk);
+type CachedTrade = {
+  block: string;
+  marketId: string;
+  outcome: number;
+  price: number;
+  trader: string;
+  buy: boolean;
+  collateral: string;
+  tx: string;
+  index: number;
+};
+
+function tradeCacheKey() {
+  return `polysium.trades.v1:${exchangeAddress}:${deployBlock.toString()}`;
+}
+
+function readTradeCache(): { through: string; rows: CachedTrade[] } | null {
+  if (typeof localStorage === "undefined" || !exchangeAddress) return null;
+  try {
+    const raw = localStorage.getItem(tradeCacheKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { through?: string; rows?: CachedTrade[] };
+    if (!parsed.through || !Array.isArray(parsed.rows)) return null;
+    return { through: parsed.through, rows: parsed.rows };
+  } catch {
+    return null;
   }
-  return logs;
+}
+
+function writeTradeCache(through: bigint, rows: CachedTrade[]) {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(tradeCacheKey(), JSON.stringify({ through: through.toString(), rows }));
+  } catch {
+    // A full or blocked cache still leaves the in-memory result for this call.
+  }
+}
+
+async function logsFromDeployWindow(filter: { marketId?: bigint; trader?: Address }) {
+  if (!exchangeAddress || deployBlock === 0n) return [];
+  const latest = await publicClient.getBlockNumber();
+  const cached = readTradeCache();
+  const cachedThrough = cached ? BigInt(cached.through) : deployBlock - 1n;
+  let from = cachedThrough + 1n;
+  if (from < deployBlock) from = deployBlock;
+  const rows = cached?.rows ?? [];
+  if (from <= latest) {
+    for (let start = from; start <= latest; start += LOG_SPAN) {
+      const end = start + LOG_SPAN - 1n > latest ? latest : start + LOG_SPAN - 1n;
+      const chunk = await publicClient.getLogs({
+        address: exchangeAddress,
+        event: tradedEvent,
+        fromBlock: start,
+        toBlock: end,
+      });
+      for (const log of chunk) {
+        rows.push({
+          block: log.blockNumber.toString(),
+          marketId: (log.args.marketId ?? 0n).toString(),
+          outcome: Number(log.args.outcome ?? 0),
+          price: percent(log.args.priceWad ?? 0n),
+          trader: (log.args.trader ?? "").toLowerCase(),
+          buy: Boolean(log.args.isBuy),
+          collateral: (log.args.collateral ?? 0n).toString(),
+          tx: log.transactionHash,
+          index: log.logIndex ?? 0,
+        });
+      }
+    }
+    writeTradeCache(latest, rows);
+  }
+  return rows.filter((row) => {
+    if (filter.marketId != null && row.marketId !== filter.marketId.toString()) return false;
+    if (filter.trader && row.trader !== filter.trader.toLowerCase()) return false;
+    return true;
+  });
 }
 
 export async function readPriceHistory(marketId: number): Promise<Map<number, number[]>> {
@@ -184,11 +242,9 @@ export async function readPriceHistory(marketId: number): Promise<Map<number, nu
   const logs = await logsFromDeployWindow({ marketId: BigInt(marketId) });
   const series = new Map<number, number[]>();
   for (const log of logs) {
-    const outcome = Number(log.args.outcome ?? 0);
-    const price = percent(log.args.priceWad ?? 0n);
-    const list = series.get(outcome) ?? [];
-    list.push(price);
-    series.set(outcome, list);
+    const list = series.get(log.outcome) ?? [];
+    list.push(log.price);
+    series.set(log.outcome, list);
   }
   return series;
 }
@@ -208,14 +264,13 @@ export async function readUserFills(user: Address, titles: Map<string, string>):
     .slice(-12)
     .reverse()
     .map((log) => {
-      const id = String(log.args.marketId ?? 0n);
-      const collateral = Number(formatUnits(log.args.collateral ?? 0n, 6));
+      const collateral = Number(formatUnits(BigInt(log.collateral), 6));
       return {
-        id: `${log.transactionHash}-${log.logIndex}`,
-        label: titles.get(id) ?? `Market ${id}`,
-        side: log.args.isBuy ? "buy" : "sell",
+        id: `${log.tx}-${log.index}`,
+        label: titles.get(log.marketId) ?? `Market ${log.marketId}`,
+        side: log.buy ? "buy" : "sell",
         amount: collateral.toLocaleString("en-US", { style: "currency", currency: "USD" }),
-        tx: log.transactionHash,
+        tx: log.tx,
       };
     });
 }

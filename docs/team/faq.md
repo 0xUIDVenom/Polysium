@@ -36,12 +36,12 @@ Each market has a size cap of 5,000, the protocol has a global cap of 50,000, an
 ## Fees
 
 **What does Polysium charge?**
-No trading fees during the beta (fee bps defaults to 0). The admin can set a fee later, up to 5%. Gas is HYPE and is not a Polysium fee.
+The trading fee is 0. There is no setter. Gas is HYPE and is not a Polysium fee.
 
 ## Resolution
 
 **Who decides the result?**
-A resolver controlled by the Polysium team (an admin wallet or Safe). On testnet the deployer is the resolver until `setResolver` points it at a Safe. It resolves every market against the public source stored on the market.
+The resolver calls `settle(id, winner)` after the end time. That is what resolves the market. `closeMarket` only stops trading: it sets the end time to now and does not pick a winner. On testnet the deployer is the resolver until `setResolver` points it at a Safe. Resolution uses the public source stored on the market.
 
 **Can I dispute a result?**
 Not at launch. There is no dispute module.
