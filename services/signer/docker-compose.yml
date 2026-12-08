@@ -1,0 +1,21 @@
+# Three signers, three keys. Create the env files on the server:
+#   node generate-keys.mjs ./secrets
+# Those files are gitignored.
+services:
+  signer-1:
+    build: .
+    env_file: ./secrets/signer-1.env
+    ports:
+      - "8787:8787"
+  signer-2:
+    build: .
+    env_file: ./secrets/signer-2.env
+    environment:
+      PORT: "8787"
+    ports:
+      - "8788:8787"
+  signer-3:
+    build: .
+    env_file: ./secrets/signer-3.env
+    ports:
+      - "8789:8787"

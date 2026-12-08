@@ -6,6 +6,7 @@ dist
 .env
 .env.local
 .env.*.local
+services/signer/secrets/
 *.log
 .tanstack
 .DS_Store
