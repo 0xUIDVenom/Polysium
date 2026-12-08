@@ -12,12 +12,16 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CombosRouteImport } from './routes/combos'
 import { Route as DocsRouteImport } from './routes/docs'
+import { Route as FeedRouteImport } from './routes/feed'
 import { Route as InvestRouteImport } from './routes/invest'
+import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as ProRouteImport } from './routes/pro'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
+import { Route as CallIdRouteImport } from './routes/call.$id'
 import { Route as MarketIdRouteImport } from './routes/market.$id'
+import { Route as ProfileAddressRouteImport } from './routes/profile.$address'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,9 +38,19 @@ const DocsRoute = DocsRouteImport.update({
   path: '/docs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FeedRoute = FeedRouteImport.update({
+  id: '/feed',
+  path: '/feed',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InvestRoute = InvestRouteImport.update({
   id: '/invest',
   path: '/invest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LeaderboardRoute = LeaderboardRouteImport.update({
+  id: '/leaderboard',
+  path: '/leaderboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PortfolioRoute = PortfolioRouteImport.update({
@@ -59,9 +73,19 @@ const CSlugRoute = CSlugRouteImport.update({
   path: '/c/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CallIdRoute = CallIdRouteImport.update({
+  id: '/call/$id',
+  path: '/call/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MarketIdRoute = MarketIdRouteImport.update({
   id: '/market/$id',
   path: '/market/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileAddressRoute = ProfileAddressRouteImport.update({
+  id: '/profile/$address',
+  path: '/profile/$address',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -69,35 +93,47 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/combos': typeof CombosRoute
   '/docs': typeof DocsRoute
+  '/feed': typeof FeedRoute
   '/invest': typeof InvestRoute
+  '/leaderboard': typeof LeaderboardRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
   '/terms': typeof TermsRoute
   '/c/$slug': typeof CSlugRoute
+  '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
+  '/profile/$address': typeof ProfileAddressRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/combos': typeof CombosRoute
   '/docs': typeof DocsRoute
+  '/feed': typeof FeedRoute
   '/invest': typeof InvestRoute
+  '/leaderboard': typeof LeaderboardRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
   '/terms': typeof TermsRoute
   '/c/$slug': typeof CSlugRoute
+  '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
+  '/profile/$address': typeof ProfileAddressRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/combos': typeof CombosRoute
   '/docs': typeof DocsRoute
+  '/feed': typeof FeedRoute
   '/invest': typeof InvestRoute
+  '/leaderboard': typeof LeaderboardRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
   '/terms': typeof TermsRoute
   '/c/$slug': typeof CSlugRoute
+  '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
+  '/profile/$address': typeof ProfileAddressRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -105,46 +141,62 @@ export interface FileRouteTypes {
     | '/'
     | '/combos'
     | '/docs'
+    | '/feed'
     | '/invest'
+    | '/leaderboard'
     | '/portfolio'
     | '/pro'
     | '/terms'
     | '/c/$slug'
+    | '/call/$id'
     | '/market/$id'
+    | '/profile/$address'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/combos'
     | '/docs'
+    | '/feed'
     | '/invest'
+    | '/leaderboard'
     | '/portfolio'
     | '/pro'
     | '/terms'
     | '/c/$slug'
+    | '/call/$id'
     | '/market/$id'
+    | '/profile/$address'
   id:
     | '__root__'
     | '/'
     | '/combos'
     | '/docs'
+    | '/feed'
     | '/invest'
+    | '/leaderboard'
     | '/portfolio'
     | '/pro'
     | '/terms'
     | '/c/$slug'
+    | '/call/$id'
     | '/market/$id'
+    | '/profile/$address'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CombosRoute: typeof CombosRoute
   DocsRoute: typeof DocsRoute
+  FeedRoute: typeof FeedRoute
   InvestRoute: typeof InvestRoute
+  LeaderboardRoute: typeof LeaderboardRoute
   PortfolioRoute: typeof PortfolioRoute
   ProRoute: typeof ProRoute
   TermsRoute: typeof TermsRoute
   CSlugRoute: typeof CSlugRoute
+  CallIdRoute: typeof CallIdRoute
   MarketIdRoute: typeof MarketIdRoute
+  ProfileAddressRoute: typeof ProfileAddressRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -170,11 +222,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/feed': {
+      id: '/feed'
+      path: '/feed'
+      fullPath: '/feed'
+      preLoaderRoute: typeof FeedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/invest': {
       id: '/invest'
       path: '/invest'
       fullPath: '/invest'
       preLoaderRoute: typeof InvestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/leaderboard': {
+      id: '/leaderboard'
+      path: '/leaderboard'
+      fullPath: '/leaderboard'
+      preLoaderRoute: typeof LeaderboardRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/portfolio': {
@@ -205,11 +271,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/call/$id': {
+      id: '/call/$id'
+      path: '/call/$id'
+      fullPath: '/call/$id'
+      preLoaderRoute: typeof CallIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/market/$id': {
       id: '/market/$id'
       path: '/market/$id'
       fullPath: '/market/$id'
       preLoaderRoute: typeof MarketIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile/$address': {
+      id: '/profile/$address'
+      path: '/profile/$address'
+      fullPath: '/profile/$address'
+      preLoaderRoute: typeof ProfileAddressRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -219,12 +299,16 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CombosRoute: CombosRoute,
   DocsRoute: DocsRoute,
+  FeedRoute: FeedRoute,
   InvestRoute: InvestRoute,
+  LeaderboardRoute: LeaderboardRoute,
   PortfolioRoute: PortfolioRoute,
   ProRoute: ProRoute,
   TermsRoute: TermsRoute,
   CSlugRoute: CSlugRoute,
+  CallIdRoute: CallIdRoute,
   MarketIdRoute: MarketIdRoute,
+  ProfileAddressRoute: ProfileAddressRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

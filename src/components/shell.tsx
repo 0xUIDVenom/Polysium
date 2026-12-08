@@ -11,6 +11,8 @@ import { useDemoBook } from "@/lib/demo-book";
 import { namedWallets } from "@/lib/wagmi";
 import { Mark } from "@/components/mark";
 import { PrivyAccount } from "@/components/privy-account";
+import { LiveTicker, NotificationBell } from "@/components/social/ui";
+import { captureReferral } from "@/lib/social/referral";
 import { privyEnabled } from "@/lib/privy";
 import { CategoryIcon } from "@/components/asset-icon";
 
@@ -49,6 +51,10 @@ function Frame({ children }: { children: ReactNode }) {
       .map((slug) => ({ slug, label: categoryLabel(slug) }));
     return [...listed, ...extra];
   }, [catalog.markets]);
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
+  useEffect(() => {
+    captureReferral(searchStr);
+  }, [searchStr]);
   const wrongNetwork = isConnected && chainId !== activeChain.id;
   const explorer = activeChain.blockExplorers.default.url;
   const searchRef = useRef<HTMLInputElement>(null);
@@ -87,6 +93,8 @@ function Frame({ children }: { children: ReactNode }) {
           <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
             <Link to="/" className={`px-2 py-2 text-sm font-semibold ${path === "/" ? "nav-underline" : "text-muted"}`}>Predict</Link>
             <Link to="/invest" className="px-2 py-2 text-sm font-semibold text-muted">Perps</Link>
+            <Link to="/feed" className={`px-2 py-2 text-sm font-semibold ${path === "/feed" ? "nav-underline" : "text-muted"}`}>Feed</Link>
+            <Link to="/leaderboard" className={`px-2 py-2 text-sm font-semibold ${path === "/leaderboard" ? "nav-underline" : "text-muted"}`}>Leaderboard</Link>
           </nav>
           <div className="relative mx-auto hidden min-w-0 max-w-xl flex-1 md:block">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
@@ -102,6 +110,7 @@ function Frame({ children }: { children: ReactNode }) {
             {q && hits.length > 0 ? <Hits hits={hits} onPick={() => setQ("")} /> : null}
           </div>
           <div className="ml-auto flex items-center gap-2 md:ml-3">
+            <NotificationBell />
             {wrongNetwork ? (
               <button
                 onClick={() => switchChain({ chainId: activeChain.id })}
@@ -140,6 +149,12 @@ function Frame({ children }: { children: ReactNode }) {
                     </a>
                     <Link to="/portfolio" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
                       Portfolio
+                    </Link>
+                    <Link to="/profile/$address" params={{ address: "demo-you" }} className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
+                      Profile
+                    </Link>
+                    <Link to="/leaderboard" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
+                      Leaderboard
                     </Link>
                     <DisconnectRow onDone={() => setAccountOpen(false)} />
                   </div>
@@ -259,12 +274,18 @@ function Frame({ children }: { children: ReactNode }) {
           </div>
         ) : null}
       </header>
-      <main className="mx-auto min-w-0 max-w-7xl px-4 py-4">{children}</main>
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-bg/95 px-1 py-2 backdrop-blur md:hidden">
-        <Link to="/" className="grid place-items-center text-xs font-semibold text-muted">Markets</Link>
-        <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Portfolio</Link>
-        <Link to="/docs" className="grid place-items-center text-xs font-semibold text-muted">Docs</Link>
-        <button className="text-xs font-semibold text-muted" onClick={() => setNav(true)}>More</button>
+      <LiveTicker />
+      <main className="mx-auto min-w-0 max-w-7xl px-4 py-4 pb-20">{children}</main>
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Mobile">
+        <Link to="/" className="grid place-items-center text-xs font-semibold text-muted">Home</Link>
+        <button className="text-xs font-semibold text-muted" onClick={() => searchRef.current?.focus()}>Search</button>
+        <Link to="/feed" className="grid place-items-center text-xs font-semibold text-muted">Feed</Link>
+        <Link to="/leaderboard" className="grid place-items-center text-xs font-semibold text-muted">Board</Link>
+        {demoMode ? (
+          <Link to="/profile/$address" params={{ address: "demo-you" }} className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
+        ) : (
+          <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
+        )}
       </nav>
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between">

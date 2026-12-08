@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { Market } from "@/lib/markets";
 import { COLLATERAL_SYMBOL } from "@/lib/chains";
 import { useDemoBook } from "@/lib/demo-book";
+import { socialSource } from "@/lib/social/store";
 import { parseTradeAmount } from "@/lib/tx";
 
 const chips = [1, 5, 10, 100];
@@ -25,6 +26,24 @@ export function DemoTicket({
   const [amount, setAmount] = useState("10");
   const [tab, setTab] = useState<"buy" | "sell">("buy");
   const outcome = market.outcomes.find((item) => item.id === outcomeId) ?? market.outcomes[0];
+  useEffect(() => {
+    function onTail(event: Event) {
+      const detail = (event as CustomEvent<{ marketId: string; outcome: number; amount?: number; entry?: number }>).detail;
+      if (!detail || detail.marketId !== market.id) return;
+      const next = market.outcomes[detail.outcome];
+      if (next) onOutcome?.(next.id);
+      if (detail.amount) setAmount(String(detail.amount));
+      if (detail.entry != null) {
+        const current = (next?.price ?? 0) / 100;
+        if (Math.abs(current - detail.entry) > 0.1) {
+          const cents = Math.round((current - detail.entry) * 100);
+          toast(`Price moved ${cents > 0 ? "+" : ""}${cents}¢ since this call`);
+        }
+      }
+    }
+    window.addEventListener("polysium:ticket", onTail);
+    return () => window.removeEventListener("polysium:ticket", onTail);
+  }, [market, onOutcome]);
   const index = Math.max(0, market.outcomes.findIndex((item) => item.id === outcome?.id)) as 0 | 1;
   const parsed = parseTradeAmount(amount);
   const held = positions.find((row) => row.marketId === market.id && row.outcome === index)?.shares ?? 0;
@@ -56,7 +75,15 @@ export function DemoTicket({
       toast.error(error);
       return;
     }
-    toast.success(tab === "buy" ? "Bought" : "Sold");
+    if (tab === "buy" && outcome) {
+      toast.success(`Bought ${Math.round(units)} ${outcome.name} · Add a call?`, {
+        action: { label: "Call", onClick: () => window.dispatchEvent(new Event("polysium:compose")) },
+      });
+      const tailId = new URLSearchParams(window.location.search).get("tail");
+      if (tailId) socialSource().tail(tailId, units);
+    } else {
+      toast.success("Sold");
+    }
   }
 
   const label = !entered ? "Continue in demo" : tab === "buy" ? "Buy" : "Sell";

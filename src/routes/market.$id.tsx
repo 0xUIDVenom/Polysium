@@ -8,6 +8,7 @@ import { categoryLabel, compactUsd, type Market } from "@/lib/markets";
 import { useCatalog } from "@/lib/catalog";
 import { demoMode } from "@/lib/demo";
 import { useDemoBook } from "@/lib/demo-book";
+import { MarketSocial } from "@/components/social/market-panel";
 
 const ranges = ["1H", "6H", "1D", "1W", "1M", "ALL"] as const;
 
@@ -105,6 +106,7 @@ function MarketBody({ id }: { id: string }) {
           />
         </div>
         <p className="mt-2 text-xs text-faint tabular-nums">{compactUsd(market.volume)} Vol · {market.closes}</p>
+        <MarketSocial market={market} />
         <ul className="mt-4 divide-y divide-line">
           {market.outcomes.map((outcome) => (
             <li key={outcome.id} className="flex flex-wrap items-center gap-3 py-3">
@@ -240,6 +242,7 @@ function UpDown({
           </div>
         ) : null}
         <p className="mt-4 text-sm text-muted">{market.blurb}</p>
+        <MarketSocial market={market} />
       </article>
       <aside className="space-y-3 lg:col-span-4 lg:sticky lg:top-24">
         <div className="rounded-xl border border-line bg-surface p-4">

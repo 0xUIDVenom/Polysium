@@ -6,6 +6,7 @@ import { compactUsd } from "@/lib/markets";
 import { AssetIcon } from "@/components/asset-icon";
 import { PriceChart } from "@/components/price-chart";
 import { useCatalog } from "@/lib/catalog";
+import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
 
 const savedKey = "polysium-saved";
 
@@ -126,6 +127,10 @@ export function HomeBoard() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         {featured ? <Featured market={featured} index={feature} total={featuredPool.length} onPrev={() => setFeature((n) => (n + featuredPool.length - 1) % featuredPool.length)} onNext={() => setFeature((n) => (n + 1) % featuredPool.length)} pool={featuredPool} /> : <div className="shimmer h-80 rounded-xl" />}
         <aside className="space-y-4">
+          <div className="hidden space-y-4 lg:block">
+            <HotCallsCard />
+            <TopCallersCard />
+          </div>
           <section>
             <h2 className="mb-2 text-sm font-semibold">Breaking</h2>
             <ol className="space-y-2">
@@ -162,6 +167,9 @@ export function HomeBoard() {
             </Link>
           </section>
         </aside>
+      </div>
+      <div className="mt-6 lg:hidden">
+        <HotCallsCard />
       </div>
       <div className="mt-8 mb-3 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">All markets</h2>
