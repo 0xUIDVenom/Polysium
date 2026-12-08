@@ -8,7 +8,7 @@ import { useAccount, useWalletClient } from "wagmi";
 import { useQuery } from "@tanstack/react-query";
 import { useActivity, useCalls, useComments, useHolders, useSocialRefresh } from "@/lib/social/hooks";
 import { socialSource } from "@/lib/social/store";
-import { listMarketComments, postMarketComment } from "@/lib/social/api.server";
+import { listMarketComments, postMarketComment } from "@/lib/social/api";
 import { commentMessage, shareOnX } from "@/lib/social/messages";
 import { COMMENT_MAX, THESIS_MAX } from "@/lib/social/types";
 import { CallCard, handleOf } from "@/components/social/ui";

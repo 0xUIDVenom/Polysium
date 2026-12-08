@@ -7,7 +7,7 @@ import { Shell } from "@/components/shell";
 import { Avatar, CallCard } from "@/components/social/ui";
 import { useCalls, useProfile, useSocialRefresh } from "@/lib/social/hooks";
 import { socialSource } from "@/lib/social/store";
-import { readSocialProfile, saveSocialProfile } from "@/lib/social/api.server";
+import { readSocialProfile, saveSocialProfile } from "@/lib/social/api";
 import { plain, profileMessage, shareOnX } from "@/lib/social/messages";
 import { demoMode } from "@/lib/demo";
 import { usePrivy } from "@privy-io/react-auth";
