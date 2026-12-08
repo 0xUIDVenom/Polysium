@@ -11,3 +11,15 @@ remappings = ["forge-std/=lib/forge-std/src/"]
 [rpc_endpoints]
 elysium_testnet = "https://testnet-rpc.elysium.kinetiq.xyz"
 elysium = "https://rpc.elysium.kinetiq.xyz"
+
+# Frozen profile for VaultFeeSink only. The CREATE2 address is the hash of this
+# bytecode. Do not change these keys. Build with: FOUNDRY_PROFILE=sink forge build
+[profile.sink]
+solc = "0.8.26"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+bytecode_hash = "none"
+cbor_metadata = true
+auto_detect_solc = false
