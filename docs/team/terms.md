@@ -3,7 +3,7 @@
 > **Draft, needs counsel review, not legal advice.**
 > Working draft for the Dec 8, 2026 launch. Not reviewed by a lawyer. Do not treat this file as a published legal agreement until counsel reviews it.
 
-**Beta.** The Polysium contracts have not been audited.
+**Beta.** No outside review of the Polysium contracts is published.
 
 ## Scope
 These notes apply to the interface at polysium.app and the Polysium contracts on Elysium. You use your own wallet. Transactions cannot be reversed.

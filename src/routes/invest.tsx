@@ -12,7 +12,7 @@ export const Route = createFileRoute("/invest")({
   component: () => (
     <ComingSoonPage
       title="Perps"
-      body="Perpetual markets are not available on Polysium yet. Outcome markets are live first, and they have no leverage and no liquidation."
+      body="Perpetual markets are not available on Polysium yet. Outcome markets have no leverage and no liquidation."
     />
   ),
 });

@@ -1,12 +1,12 @@
 # Polysium
 
-Outcome markets on Elysium. Fully collateralized. No leverage. Beta, unaudited.
+Outcome markets on Elysium. Fully collateralized. No leverage. Beta. No outside review is published.
 
 The interface defaults to Elysium testnet (chain 99801). A labeled sample board is available when no exchange address is configured. Perps, Pro, and Combos are coming-soon pages and do not trade.
 
 ## Contracts
 
-Foundry project in `contracts/`. HIP-4 style outcome tokens: prices in (0, 1) that sum to 1, complete-set collateral, admin resolver, pause, and TVL caps.
+Foundry project in `contracts/`. HIP-4 style outcome tokens: prices in (0, 1) that sum to 1, complete-set collateral, admin resolver, pause, and size caps.
 
 ```bash
 cd contracts

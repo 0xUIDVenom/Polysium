@@ -1,6 +1,6 @@
 # Polysium FAQ (launch)
 
-**Beta.** Polysium is new software and its contracts have not been audited. Position caps and a pause switch are in place.
+**Beta.** Polysium is new software. No outside review of its contracts is published. Position caps and a pause switch are in place.
 
 ## Basics
 
@@ -31,7 +31,7 @@ The amount you paid for the shares, plus gas. There is no leverage and no liquid
 Yes, if the pool can take the size. Liquidity can be thin.
 
 **What are the position limits?**
-Each market has a TVL cap of 5,000, the protocol has a global cap of 50,000, and one wallet can commit up to 1,000 in one market. All caps are in collateral units and the admin can change them.
+Each market has a size cap of 5,000, the protocol has a global cap of 50,000, and one wallet can commit up to 1,000 in one market. All caps are in collateral units and the admin can change them. These numbers are limits, not balances.
 
 ## Fees
 
@@ -51,8 +51,8 @@ It can be voided. Each outcome token is then refunded from the remaining collate
 
 ## Safety
 
-**Are the contracts audited?**
-No.
+**Has an outside firm reviewed the contracts?**
+No review is published.
 
 **Can the team stop trading?**
 The owner can pause trading and new markets. Redeem still works while paused.

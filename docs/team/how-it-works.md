@@ -1,6 +1,6 @@
 # How Polysium works
 
-**Beta.** Polysium is new software. Its contracts have not been audited. Position caps and a pause switch are in place.
+**Beta.** Polysium is new software. No outside review of its contracts is published. Position caps and a pause switch are in place.
 
 ## What Polysium is
 Polysium is a prediction market on Elysium. You trade shares in the outcome of a question. Each share pays 1 collateral unit if the outcome happens and 0 if it does not.

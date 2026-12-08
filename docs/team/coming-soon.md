@@ -1,7 +1,7 @@
 # Coming soon
 
 ## Perps
-Perpetual markets are not available on Polysium yet. Outcome markets are live first, and they have no leverage and no liquidation.
+Perpetual markets are not available on Polysium yet. Outcome markets have no leverage and no liquidation.
 CTA: [Follow @0xPolysium on X](https://x.com/0xPolysium)
 
 ## Pro

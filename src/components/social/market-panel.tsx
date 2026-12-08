@@ -77,7 +77,7 @@ export function MarketSocial({ market }: { market: Market }) {
             Post a call
           </button>
           {(calls.data ?? []).map((call) => <CallCard key={call.id} call={call} />)}
-          {!calls.data?.length ? <p className="text-sm text-muted">{demoMode ? "No calls on this market yet." : "No calls yet · Be the first to call this market"}</p> : null}
+          {!calls.data?.length ? <p className="text-sm text-muted">No calls on this market yet.</p> : null}
         </div>
       ) : null}
       {tab === "comments" ? (

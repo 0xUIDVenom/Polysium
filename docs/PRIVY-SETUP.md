@@ -19,4 +19,4 @@ The app already passes the active Elysium chain as `defaultChain` and `supported
 
 ## Age gate
 
-The first visit shows an 18+ dialog. "I'm 18+, enter" and "Leave" are both stored in `localStorage` under `polysium.age.v1`. Leave stays on a left screen and does not open the app. `/terms` is reachable without accepting.
+A visit with no saved choice shows an 18+ dialog. "I'm 18+, enter" and "Leave" are both stored in `localStorage` under `polysium.age.v1`. Leave stays on a left screen and does not open the app. `/terms` is reachable without accepting.

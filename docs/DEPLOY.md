@@ -18,7 +18,7 @@ The script deploys pUSD (6 decimals, `drip()` mints 1,000 pUSD per address per h
 
 Caps set by the script:
 
-- global TVL: 50,000 pUSD
+- global open-interest cap: 50,000 pUSD
 - per market: 5,000 pUSD
 - per wallet per market: 1,000 pUSD
 - fees: 0
