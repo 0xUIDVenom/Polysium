@@ -60,25 +60,24 @@ contract PolysiumVaultTest is Test {
     }
 
     function test_emptyVaultCannotTrade() public {
-        bytes[] memory sigs = _sigs(id, 5000, uint64(block.timestamp), nonce);
+        _arm(id, 0, 5000, uint64(block.timestamp + 20));
         vm.expectRevert(PolysiumVault.Empty.selector);
-        vault.buy(id, true, 1e6, 5000, uint64(block.timestamp), nonce, sigs);
+        vault.buy(id, true, 1e6);
     }
 
     function test_buyAndSellStaySolventInsideTheBand() public {
         vault.fund(100e6);
-        uint64 at = uint64(block.timestamp);
         uint256 before = quote.balanceOf(address(this));
-        vault.buy(id, true, 5e6, 4000, at, nonce, _sigs(id, 4000, at, nonce));
-        nonce++;
+        _arm(id, 0, 4000, uint64(block.timestamp + 20));
+        vault.buy(id, true, 5e6);
         _solvent();
         (,,,, uint16 px,,,,, uint256 vYes, uint256 vNo,) = _market();
         assertEq(px, 4000);
         assertEq(vNo, 5e6);
         assertEq(vYes, 0);
         assertEq(vault.yesOf(id, address(this)), 5e6);
-        at = uint64(block.timestamp);
-        vault.sell(id, true, 5e6, 4000, at, nonce, _sigs(id, 4000, at, nonce));
+        _arm(id, 0, 4000, uint64(block.timestamp + 20));
+        vault.sell(id, true, 5e6);
         _solvent();
         assertLt(quote.balanceOf(address(this)), before);
         assertEq(vault.yesOf(id, address(this)), 0);
@@ -86,66 +85,67 @@ contract PolysiumVaultTest is Test {
 
     function test_twoSignaturesRequiredAndReplayRejected() public {
         vault.fund(50e6);
-        uint64 at = uint64(block.timestamp);
+        uint64 expiry = uint64(block.timestamp + 20);
+        bytes[] memory both = _sigs(id, 0, 5000, expiry);
         bytes[] memory one = new bytes[](1);
-        bytes[] memory both = _sigs(id, 5000, at, nonce);
         one[0] = both[0];
         vm.expectRevert(PolysiumPriceFeed.Threshold.selector);
-        vault.buy(id, true, 1e6, 5000, at, nonce, one);
-        vault.buy(id, true, 1e6, 5000, at, nonce, both);
-        vm.expectRevert(PolysiumPriceFeed.Nonce.selector);
-        vault.buy(id, true, 1e6, 5000, at, nonce, both);
-    }
-
-    function test_quoteAgeFutureOlderAndDomain() public {
-        vault.fund(50e6);
-        vm.warp(1_000);
-        vault.buy(id, true, 1e6, 5000, 1000, nonce, _sigs(id, 5000, 1000, nonce));
-        nonce++;
-        bytes[] memory old = _sigs(id, 5000, 990, nonce);
-        vm.expectRevert(PolysiumPriceFeed.Older.selector);
-        vault.buy(id, true, 1e6, 5000, 990, nonce, old);
-        bytes[] memory ahead = _sigs(id, 5000, 1006, nonce);
-        vm.expectRevert(PolysiumPriceFeed.Future.selector);
-        vault.buy(id, true, 1e6, 5000, 1006, nonce, ahead);
-        vm.warp(1_100);
-        bytes[] memory stale = _sigs(id, 5000, 1000, nonce);
-        vm.expectRevert(PolysiumPriceFeed.Stale.selector);
-        vault.buy(id, true, 1e6, 5000, 1000, nonce, stale);
-
-        bytes32 wrongDomain = keccak256(
-            abi.encode(
-                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
-                keccak256("PolysiumPriceFeed"),
-                keccak256("1"),
-                block.chainid + 1,
-                address(feed)
-            )
-        );
-        uint64 nowAt = 1_100;
-        bytes32 digest = keccak256(
-            abi.encodePacked(
-                "\x19\x01",
-                wrongDomain,
-                keccak256(abi.encode(feed.QUOTE_TYPEHASH(), id, uint16(5000), nowAt, nonce, feed.epoch()))
-            )
-        );
-        bytes[] memory foreign = _signDigest(digest);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, one);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, both);
         vm.expectRevert(PolysiumPriceFeed.BadSig.selector);
-        vault.buy(id, true, 1e6, 5000, nowAt, nonce, foreign);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, both);
     }
 
-    function test_noTradePastCloseButWithdrawWorksWhenStale() public {
+    function test_C01_quoteMustBindChainVaultMarketOutcomeAndExpiry() public {
+        vault.fund(50e6);
+        uint64 expiry = uint64(block.timestamp + 20);
+        bytes[] memory wrongChain = _signQuote(block.chainid + 1, address(vault), id, 0, 5000, expiry, address(this));
+        bytes[] memory wrongVault = _signQuote(block.chainid, address(0xBEEF), id, 0, 5000, expiry, address(this));
+        bytes[] memory wrongMarket = _signQuote(block.chainid, address(vault), id + 9, 0, 5000, expiry, address(this));
+        bytes[] memory wrongOutcome = _signQuote(block.chainid, address(vault), id, 1, 5000, expiry, address(this));
+        bytes[] memory expired = _sigs(id, 0, 5000, uint64(block.timestamp - 1));
+        vm.expectRevert(PolysiumPriceFeed.BadSig.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, wrongChain);
+        vm.expectRevert(PolysiumPriceFeed.BadSig.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, wrongVault);
+        vm.expectRevert(PolysiumPriceFeed.BadSig.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, wrongMarket);
+        vm.expectRevert(PolysiumPriceFeed.BadSig.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, wrongOutcome);
+        vm.expectRevert(PolysiumPriceFeed.Deadline.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, uint64(block.timestamp - 1), expired);
+    }
+
+    function test_H01_nonceIsContractManagedAndTakerIsCaller() public {
+        vault.fund(50e6);
+        uint64 expiry = uint64(block.timestamp + 20);
+        bytes[] memory first = _sigs(id, 0, 5000, expiry);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, first);
+        vm.expectRevert(PolysiumPriceFeed.BadSig.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, expiry, first);
+
+        address bob = makeAddr("bob");
+        uint64 nextExpiry = uint64(block.timestamp + 20);
+        bytes[] memory forAlice = _sigs(id, 0, 5000, nextExpiry);
+        bytes[] memory tooLong = _sigs(id, 0, 5000, uint64(block.timestamp + 2 days));
+        vm.expectRevert(PolysiumPriceFeed.BadSig.selector);
+        vm.prank(bob);
+        feed.acceptQuote(address(vault), id, 0, 5000, nextExpiry, forAlice);
+        vm.expectRevert(PolysiumPriceFeed.Deadline.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, uint64(block.timestamp + 2 days), tooLong);
+    }
+
+    function test_noTradePastCloseButDepositRevertsWhenStale() public {
         vault.fund(100e6);
         uint256 near = vault.createMarket(keccak256("soon"), uint64(block.timestamp + 120), 60, 7);
-        uint64 at = uint64(block.timestamp);
-        vault.buy(near, true, 2e6, 5000, at, nonce, _sigs(near, 5000, at, nonce));
-        nonce++;
+        _arm(near, 0, 5000, uint64(block.timestamp + 20));
+        vault.buy(near, true, 2e6);
         vm.warp(block.timestamp + 60);
-        uint64 closedAt = uint64(block.timestamp);
-        bytes[] memory late = _sigs(near, 5000, closedAt, nonce);
+        uint64 closedAt = this.clock();
+        _arm(near, 0, 5000, closedAt + 20);
         vm.expectRevert(PolysiumVault.Closed.selector);
-        vault.buy(near, true, 1e6, 5000, closedAt, nonce, late);
+        vault.buy(near, true, 1e6);
+        vm.warp(block.timestamp + 50);
         vm.expectRevert(PolysiumVault.Stale.selector);
         vault.deposit(1e6);
     }
@@ -155,7 +155,8 @@ contract PolysiumVaultTest is Test {
         uint64 at = uint64(block.timestamp);
         vault.deposit(20e6);
         uint256 shares = vault.sharesOf(address(this));
-        vault.buy(id, true, 4e6, 5000, at, nonce, _sigs(id, 5000, at, nonce));
+        _arm(id, 0, 5000, at + 20);
+        vault.buy(id, true, 4e6);
         vm.warp(block.timestamp + 2 hours);
         uint256 cashBefore = vault.cash();
         uint256 got = vault.withdraw(shares / 2);
@@ -168,14 +169,14 @@ contract PolysiumVaultTest is Test {
         vault.fund(30e6);
         feed.freeze(60);
         uint64 at = uint64(block.timestamp);
-        bytes[] memory frozen = _sigs(id, 5000, at, nonce);
-        vm.expectRevert(PolysiumVault.Frozen.selector);
-        vault.buy(id, true, 1e6, 5000, at, nonce, frozen);
+        bytes[] memory frozen = _sigs(id, 0, 5000, at + 20);
+        vm.expectRevert(PolysiumPriceFeed.FrozenFeed.selector);
+        feed.acceptQuote(address(vault), id, 0, 5000, at + 20, frozen);
         vault.split(id, 1e6);
         vm.warp(block.timestamp + 61);
         uint64 later = _now();
-        bytes[] memory open = _sigs(id, 5000, later, nonce);
-        vault.buy(id, true, 1e6, 5000, later, nonce, open);
+        _arm(id, 0, 5000, later + 20);
+        vault.buy(id, true, 1e6);
 
         address next = makeAddr("next");
         feed.queueOwner(next);
@@ -192,7 +193,8 @@ contract PolysiumVaultTest is Test {
     function test_priceClampedAndSettlementRedeems() public {
         vault.fund(40e6);
         uint64 at = uint64(block.timestamp);
-        vault.buy(id, true, 2e6, 1, at, nonce, _sigs(id, 1, at, nonce));
+        _arm(id, 0, 1, at + 20);
+        vault.buy(id, true, 2e6);
         (,,,, uint16 px,,,,,,,) = _market();
         assertEq(px, 50);
         vm.warp(700_000);
@@ -210,14 +212,20 @@ contract PolysiumVaultTest is Test {
     function test_teamFeeCanStayInTheVault() public {
         vault.fund(40e6);
         uint64 at = uint64(block.timestamp);
-        vault.buy(id, true, 2e6, 5000, at, nonce, _sigs(id, 5000, at, nonce));
+        _arm(id, 0, 5000, at + 20);
+        vault.buy(id, true, 2e6);
         assertEq(vault.teamFees(), 0);
         assertGt(vault.vaultFeesAccrued(), 0);
         vault.setRouteTeamToVault(false);
-        nonce++;
         at = uint64(block.timestamp);
-        vault.buy(id, true, 1e6, 5000, at, nonce, _sigs(id, 5000, at, nonce));
+        _arm(id, 0, 5000, at + 20);
+        vault.buy(id, true, 1e6);
         assertGt(vault.teamFees(), 0);
+        uint256 owed = vault.teamFees();
+        vault.withdrawTeamFees(address(this));
+        assertEq(vault.teamFees(), 0);
+        assertEq(quote.balanceOf(address(this)) > 0, true);
+        owed;
         _solvent();
     }
 
@@ -234,11 +242,11 @@ contract PolysiumVaultTest is Test {
             } else if (op == 1 && quote.balanceOf(address(this)) > 2e6) {
                 try vault.deposit(1e6) {} catch {}
             } else if (op == 2) {
-                try vault.buy(id, true, 1e6, 4500, at, n, _sigs(id, 4500, at, n)) {
+                try this.armAndBuy(id, 4500, at + 20) {
                     n++;
                 } catch {}
             } else if (op == 3 && vault.yesOf(id, address(this)) >= 1e6) {
-                try vault.sell(id, true, 1e6, 4500, at, n, _sigs(id, 4500, at, n)) {
+                try this.armAndSell(id, 4500, at + 20) {
                     n++;
                 } catch {}
             } else if (vault.sharesOf(address(this)) > 0) {
@@ -276,6 +284,12 @@ contract PolysiumVaultTest is Test {
         return vault.markets(id);
     }
 
+    function clock() external view returns (uint64 t) {
+        assembly {
+            t := timestamp()
+        }
+    }
+
     function _now() internal view returns (uint64 t) {
         assembly {
             t := timestamp()
@@ -286,12 +300,71 @@ contract PolysiumVaultTest is Test {
         assertEq(quote.balanceOf(address(vault)), vault.cash() + vault.locked() + vault.teamFees());
     }
 
-    function _sigs(uint256 marketId, uint16 px, uint64 at, uint256 n) internal view returns (bytes[] memory sigs) {
+    function armAndBuy(uint256 marketId, uint16 px, uint64 expiry) external {
+        _arm(marketId, 0, px, expiry);
+        vault.buy(marketId, true, 1e6);
+    }
+
+    function armAndSell(uint256 marketId, uint16 px, uint64 expiry) external {
+        _arm(marketId, 0, px, expiry);
+        vault.sell(marketId, true, 1e6);
+    }
+
+    function _signQuote(
+        uint256 chainId,
+        address vault_,
+        uint256 marketId,
+        uint8 outcome,
+        uint16 px,
+        uint64 expiry,
+        address taker
+    ) internal view returns (bytes[] memory sigs) {
         bytes32 digest = keccak256(
             abi.encodePacked(
                 "\x19\x01",
                 feed.DOMAIN(),
-                keccak256(abi.encode(feed.QUOTE_TYPEHASH(), marketId, px, at, n, feed.epoch()))
+                keccak256(
+                    abi.encode(
+                        feed.QUOTE_TYPEHASH(),
+                        chainId,
+                        vault_,
+                        marketId,
+                        outcome,
+                        px,
+                        expiry,
+                        taker,
+                        feed.quoteNonce(),
+                        feed.epoch()
+                    )
+                )
+            )
+        );
+        sigs = _signDigest(digest);
+    }
+
+    function _arm(uint256 marketId, uint8 outcome, uint16 px, uint64 expiry) internal {
+        feed.acceptQuote(address(vault), marketId, outcome, px, expiry, _sigs(marketId, outcome, px, expiry));
+    }
+
+    function _sigs(uint256 marketId, uint8 outcome, uint16 px, uint64 expiry) internal view returns (bytes[] memory sigs) {
+        bytes32 digest = keccak256(
+            abi.encodePacked(
+                "\x19\x01",
+                feed.DOMAIN(),
+                keccak256(
+                    abi.encode(
+                        feed.QUOTE_TYPEHASH(),
+                        block.chainid,
+                        address(vault),
+                        marketId,
+                        outcome,
+                        px,
+                        expiry,
+                        address(this),
+                        feed.quoteNonce(),
+                        feed.epoch()
+                    )
+                )
             )
         );
         sigs = _signDigest(digest);

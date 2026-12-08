@@ -17,7 +17,7 @@ const infoUrl = process.env.HL_INFO_URL || "https://api.hyperliquid.xyz/info";
 const chainId = Number(process.env.CHAIN_ID || 99901);
 const rpc = process.env.RPC_URL || "https://rpc.elysium.kinetiq.xyz";
 const feed = process.env.FEED_ADDRESS;
-const sink = process.env.SINK_ADDRESS || "0x2443C738edacFC4d6Df06ff50C50d34Ed83A00CE";
+const sink = process.env.SINK_ADDRESS || "0x66aAbb2bd5BDaD06Cd9956583D191e9a541546b5";
 const keys = (process.env.SIGNER_PKS || "").split(",").map((s) => s.trim()).filter(Boolean);
 
 function outcomeCoin(outcome, side = 0) {
@@ -42,30 +42,41 @@ function midFromBook(book) {
   return (bid + ask) / 2;
 }
 
-async function signQuote(marketId, priceBps, nonce) {
-  if (!feed || keys.length === 0) throw new Error("FEED_ADDRESS and SIGNER_PKS are required");
-  const observedAt = BigInt(Math.floor(Date.now() / 1000));
+async function signQuote(marketId, priceBps, taker, vault, outcomeIndex) {
+  if (!feed || !vault || !taker || keys.length === 0) {
+    throw new Error("FEED_ADDRESS, VAULT_ADDRESS, taker and SIGNER_PKS are required");
+  }
   const client = createPublicClient({ transport: http(rpc) });
-  const epoch = await client.readContract({
-    address: feed,
-    abi: parseAbi(["function epoch() view returns (uint64)"]),
-    functionName: "epoch",
-  });
+  const abi = parseAbi([
+    "function epoch() view returns (uint64)",
+    "function quoteNonce() view returns (uint256)",
+  ]);
+  const epoch = await client.readContract({ address: feed, abi, functionName: "epoch" });
+  const nonce = await client.readContract({ address: feed, abi, functionName: "quoteNonce" });
+  const expiry = BigInt(Math.floor(Date.now() / 1000) + 30);
   const domain = { name: "PolysiumPriceFeed", version: "1", chainId, verifyingContract: feed };
   const types = {
     Quote: [
+      { name: "chainId", type: "uint256" },
+      { name: "vault", type: "address" },
       { name: "marketId", type: "uint256" },
+      { name: "outcomeIndex", type: "uint8" },
       { name: "priceBps", type: "uint16" },
-      { name: "observedAt", type: "uint64" },
+      { name: "expiry", type: "uint64" },
+      { name: "taker", type: "address" },
       { name: "nonce", type: "uint256" },
       { name: "epoch", type: "uint64" },
     ],
   };
   const message = {
+    chainId: BigInt(chainId),
+    vault,
     marketId: BigInt(marketId),
+    outcomeIndex,
     priceBps,
-    observedAt,
-    nonce: BigInt(nonce),
+    expiry,
+    taker,
+    nonce,
     epoch,
   };
   const signatures = [];
@@ -83,8 +94,11 @@ async function signQuote(marketId, priceBps, nonce) {
   return {
     marketId: String(marketId),
     priceBps,
-    observedAt: observedAt.toString(),
-    nonce: String(nonce),
+    expiry: expiry.toString(),
+    nonce: nonce.toString(),
+    taker,
+    vault,
+    outcomeIndex,
     epoch: epoch.toString(),
     signatures: signatures.map((row) => row.signature),
     signers: signatures.map((row) => row.address),
@@ -95,13 +109,14 @@ async function quoteFor(url) {
   const q = new URL(url, "http://localhost").searchParams;
   const outcome = q.get("outcome");
   const marketId = q.get("marketId") || outcome;
-  const nonce = q.get("nonce") || "1";
-  if (!outcome) throw new Error("outcome is required");
-  const book = await info({ type: "l2Book", coin: outcomeCoin(outcome, 0) });
+  const taker = q.get("taker");
+  const outcomeIndex = Number(q.get("outcomeIndex") || 0);
+  if (!outcome || !taker) throw new Error("outcome and taker are required");
+  const book = await info({ type: "l2Book", coin: outcomeCoin(outcome, outcomeIndex) });
   const mid = midFromBook(book);
   if (mid == null) throw new Error("book missing or wider than 5 cents");
   const priceBps = Math.max(50, Math.min(9950, Math.round(mid * 10_000)));
-  return signQuote(marketId, priceBps, nonce);
+  return signQuote(marketId, priceBps, taker, process.env.VAULT_ADDRESS, outcomeIndex);
 }
 
 async function keeper() {

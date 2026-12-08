@@ -90,8 +90,10 @@ contract MontraPathTest is Test {
         IHook(HOOK).claim(POOL, address(sink));
 
         PullUsdc pull = new PullUsdc();
-        vm.prank(0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd);
-        sink.setVault(address(pull));
+        vm.startPrank(0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd);
+        sink.queueVault(address(pull));
+        sink.applyVault();
+        vm.stopPrank();
         vm.deal(address(sink), 0.2 ether);
         sink.swapAndFund(address(0), 0.1 ether);
         assertGt(pull.got(), 5e6);

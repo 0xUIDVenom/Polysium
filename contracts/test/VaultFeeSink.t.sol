@@ -229,27 +229,31 @@ contract VaultFeeSinkTest is Test {
         assertEq(address(sink).balance, 1 ether);
     }
 
-    function test_setterOnlySetsVaultOnce() public {
-        PullVault vault = new PullVault();
+    function test_setterQueuesThenAppliesAndCanChange() public {
+        PullVault firstVault = new PullVault();
         vm.expectRevert(VaultFeeSink.NotSetter.selector);
-        sink.setVault(address(vault));
+        sink.queueVault(address(firstVault));
 
-        vm.prank(SETTER);
-        sink.setVault(address(vault));
-        assertEq(sink.vault(), address(vault));
+        vm.startPrank(SETTER);
+        sink.queueVault(address(firstVault));
+        sink.applyVault();
+        vm.stopPrank();
+        assertEq(sink.vault(), address(firstVault));
 
         PullVault second = new PullVault();
-        vm.expectRevert(VaultFeeSink.VaultLocked.selector);
-        vm.prank(SETTER);
-        sink.setVault(address(second));
+        vm.startPrank(SETTER);
+        sink.queueVault(address(second));
+        sink.applyVault();
+        vm.stopPrank();
+        assertEq(sink.vault(), address(second));
 
         VaultFeeSink fresh = new VaultFeeSink(SETTER);
+        vm.startPrank(SETTER);
         vm.expectRevert(VaultFeeSink.BadVault.selector);
-        vm.prank(SETTER);
-        fresh.setVault(address(0xBEEF));
+        fresh.queueVault(address(0xBEEF));
         vm.expectRevert(VaultFeeSink.BadVault.selector);
-        vm.prank(SETTER);
-        fresh.setVault(Addr.ROUTER);
+        fresh.queueVault(Addr.ROUTER);
+        vm.stopPrank();
     }
 
     function test_pushUsdcOnlyToVault() public {
@@ -270,8 +274,10 @@ contract VaultFeeSinkTest is Test {
 
     function test_noopVaultCannotTakeUsdc() public {
         NoopVault noop = new NoopVault();
-        vm.prank(SETTER);
-        sink.setVault(address(noop));
+        vm.startPrank(SETTER);
+        sink.queueVault(address(noop));
+        sink.applyVault();
+        vm.stopPrank();
         MockERC20(Addr.USDC).mint(address(sink), 10e6);
         vm.expectRevert(VaultFeeSink.NotFunded.selector);
         sink.pushUsdc();
@@ -281,8 +287,10 @@ contract VaultFeeSinkTest is Test {
 
     function test_reenterPushReverts() public {
         ReenterVault bad = new ReenterVault(sink);
-        vm.prank(SETTER);
-        sink.setVault(address(bad));
+        vm.startPrank(SETTER);
+        sink.queueVault(address(bad));
+        sink.applyVault();
+        vm.stopPrank();
         MockERC20(Addr.USDC).mint(address(sink), 10e6);
         vm.expectRevert(VaultFeeSink.Reentrancy.selector);
         sink.pushUsdc();
@@ -435,8 +443,10 @@ contract VaultFeeSinkTest is Test {
         vm.createSelectFork(vm.rpcUrl("elysium"));
         VaultFeeSink live = new VaultFeeSink(SETTER);
         RealPullVault vault = new RealPullVault();
-        vm.prank(SETTER);
-        live.setVault(address(vault));
+        vm.startPrank(SETTER);
+        live.queueVault(address(vault));
+        live.applyVault();
+        vm.stopPrank();
         vm.deal(address(live), 0.1 ether);
         (uint256 fair, uint256 minOut) = live.preview(address(0), 0.1 ether);
         assertGt(fair, 5e6);
@@ -450,7 +460,9 @@ contract VaultFeeSinkTest is Test {
 
     function _setVault() internal returns (PullVault vault) {
         vault = new PullVault();
-        vm.prank(SETTER);
-        sink.setVault(address(vault));
+        vm.startPrank(SETTER);
+        sink.queueVault(address(vault));
+        sink.applyVault();
+        vm.stopPrank();
     }
 }

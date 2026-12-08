@@ -96,14 +96,16 @@ contract VaultFeeSink {
     uint256 public constant MIN_USDC_OUT = 1e6;
     uint256 public constant MAX_USDC_OUT = 500e6;
 
-    /// @notice One-time setter of the vault. No other authority.
+    /// @notice Queues and applies the vault. No withdrawal authority.
     address public immutable SETTER;
 
     address public vault;
+    address public pendingVault;
     uint256 public lastSwapAt;
     uint256 private locked = 1;
 
-    event VaultSet(address indexed vault);
+    event VaultQueued(address indexed vault);
+    event VaultSet(address indexed previous, address indexed vault);
     event Swapped(address indexed token, uint256 amountIn, uint256 usdcOut, uint256 minOut);
     event Funded(address indexed vault, uint256 amount);
     event MontraClaimed(bytes32 indexed poolId, uint256 amount);
@@ -142,10 +144,26 @@ contract VaultFeeSink {
 
     receive() external payable {}
 
-    /// @notice Point at the vault once. The vault must already have code.
-    function setVault(address vault_) external {
+    /// @notice Owner (the immutable setter) queues a vault. A second call applies it.
+    ///         It can be changed again. There is still no withdrawal.
+    function queueVault(address vault_) external {
         if (msg.sender != SETTER) revert NotSetter();
-        if (vault != address(0)) revert VaultLocked();
+        _checkVault(vault_);
+        pendingVault = vault_;
+        emit VaultQueued(vault_);
+    }
+
+    function applyVault() external {
+        if (msg.sender != SETTER) revert NotSetter();
+        address next = pendingVault;
+        _checkVault(next);
+        address previous = vault;
+        vault = next;
+        pendingVault = address(0);
+        emit VaultSet(previous, next);
+    }
+
+    function _checkVault(address vault_) internal view {
         if (vault_ == address(0) || vault_ == address(this)) revert BadVault();
         if (vault_ == ROUTER || vault_ == CANONICAL_POOL || vault_ == USDC || vault_ == WHYPE || vault_ == FACTORY) {
             revert BadVault();
@@ -155,8 +173,6 @@ contract VaultFeeSink {
             size := extcodesize(vault_)
         }
         if (size == 0) revert BadVault();
-        vault = vault_;
-        emit VaultSet(vault_);
     }
 
     /// @notice Fair USDC out and the minimum this contract would accept, from the TWAP.

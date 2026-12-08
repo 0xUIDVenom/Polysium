@@ -34,8 +34,8 @@ contract ComputeSinkAddress is Script {
     address constant SETTER = 0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd;
     bytes32 constant SALT = keccak256("PolysiumVaultFeeSink.v1");
     /// @dev Pinned from FOUNDRY_PROFILE=sink. A source or compiler change reverts this script.
-    bytes32 constant PINNED_INITCODE_HASH = 0xd48759f671285152ff51e9d23230abc3334fe90fac13a940a1440acd8cadbe6a;
-    address constant PINNED = 0x2443C738edacFC4d6Df06ff50C50d34Ed83A00CE;
+    bytes32 constant PINNED_INITCODE_HASH = 0x3a38473d06aa24981cce97f022ff40c89973c2c19d13d8a8db4eb12f033f4bb0;
+    address constant PINNED = 0x66aAbb2bd5BDaD06Cd9956583D191e9a541546b5;
 
     function run() external view {
         bytes memory initCode = abi.encodePacked(type(VaultFeeSink).creationCode, abi.encode(SETTER));

@@ -16,8 +16,9 @@ contract PolysiumPriceFeed {
     uint64 public constant MAX_FREEZE = 6 hours;
     uint256 public constant MAX_SIGNERS = 5;
 
-    bytes32 public constant QUOTE_TYPEHASH =
-        keccak256("Quote(uint256 marketId,uint16 priceBps,uint64 observedAt,uint256 nonce,uint64 epoch)");
+    bytes32 public constant QUOTE_TYPEHASH = keccak256(
+        "Quote(uint256 chainId,address vault,uint256 marketId,uint8 outcomeIndex,uint16 priceBps,uint64 expiry,address taker,uint256 nonce,uint64 epoch)"
+    );
     bytes32 public constant RESULT_TYPEHASH =
         keccak256("Result(uint256 marketId,uint8 winner,uint64 observedAt,uint256 nonce,uint64 epoch)");
 
@@ -35,7 +36,18 @@ contract PolysiumPriceFeed {
     uint64 public frozenUntil;
 
     mapping(uint256 => uint64) public lastObservedAt;
-    mapping(uint256 => uint256) public lastNonce;
+    /// @notice Next quote nonce. Signers must use this value. Callers cannot pick another.
+    uint256 public quoteNonce;
+    /// @notice Per signer, the next nonce that signer may still sign. Stops a signer reusing one.
+    mapping(address => uint256) public signerCursor;
+    mapping(uint256 => mapping(address => Acceptance)) public quotes;
+
+    struct Acceptance {
+        address vault;
+        uint16 px;
+        uint64 expiry;
+        uint8 outcome;
+    }
     mapping(uint256 => uint64) public lastResultAt;
     mapping(uint256 => uint256) public lastResultNonce;
 
@@ -72,6 +84,8 @@ contract PolysiumPriceFeed {
     error Early();
     error ZeroAddress();
     error Length();
+    error Taker();
+    error Deadline();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -158,27 +172,56 @@ contract PolysiumPriceFeed {
         emit SignersApplied(epoch, p.count, p.nextThreshold);
     }
 
-    /// @dev Clamps the signed mid into [0.005, 0.995] and stores it if the quote is fresh.
-    function acceptQuote(uint256 marketId, uint16 priceBps, uint64 observedAt, uint256 nonce, bytes[] calldata sigs)
-        external
-        returns (uint16 px)
-    {
+    /// @notice The taker is msg.sender. The nonce is the contract's quoteNonce, not an argument.
+    ///         chainId, vault, market, outcome and expiry are part of the signed quote and checked here.
+    function acceptQuote(
+        address vault_,
+        uint256 marketId,
+        uint8 outcomeIndex,
+        uint16 priceBps,
+        uint64 expiry,
+        bytes[] calldata sigs
+    ) external returns (uint16 px) {
         if (block.timestamp < frozenUntil) revert FrozenFeed();
-        _fresh(observedAt);
-        if (observedAt < lastObservedAt[marketId]) revert Older();
-        if (nonce <= lastNonce[marketId]) revert Nonce();
+        if (msg.sender == address(0) || vault_ == address(0) || outcomeIndex > 1) revert Length();
+        if (expiry < block.timestamp || expiry > block.timestamp + MAX_AGE) revert Deadline();
+        if (expiry < lastObservedAt[marketId]) revert Older();
+        uint256 nonce = quoteNonce;
         bytes32 digest = keccak256(
             abi.encodePacked(
                 "\x19\x01",
                 DOMAIN,
-                keccak256(abi.encode(QUOTE_TYPEHASH, marketId, priceBps, observedAt, nonce, epoch))
+                keccak256(
+                    abi.encode(
+                        QUOTE_TYPEHASH,
+                        block.chainid,
+                        vault_,
+                        marketId,
+                        outcomeIndex,
+                        priceBps,
+                        expiry,
+                        msg.sender,
+                        nonce,
+                        epoch
+                    )
+                )
             )
         );
         _verify(digest, sigs);
+        _consumeNonce(digest, sigs, nonce);
+        quoteNonce = nonce + 1;
         px = priceBps < MIN_PX ? MIN_PX : priceBps > MAX_PX ? MAX_PX : priceBps;
-        lastObservedAt[marketId] = observedAt;
-        lastNonce[marketId] = nonce;
-        emit QuoteAccepted(marketId, px, observedAt, nonce, epoch);
+        quotes[marketId][msg.sender] = Acceptance({vault: vault_, px: px, expiry: expiry, outcome: outcomeIndex});
+        lastObservedAt[marketId] = expiry;
+        emit QuoteAccepted(marketId, px, expiry, nonce, epoch);
+    }
+
+    /// @notice Only the vault named in the quote can take it, and only for that taker and outcome.
+    function consume(uint256 marketId, uint8 outcomeIndex, address taker) external returns (uint16 px) {
+        Acceptance memory quote = quotes[marketId][taker];
+        if (quote.vault != msg.sender || quote.outcome != outcomeIndex || quote.expiry < block.timestamp) revert Taker();
+        delete quotes[marketId][taker];
+        return quote.px;
     }
 
     function acceptResult(uint256 marketId, uint8 winner, uint64 observedAt, uint256 nonce, bytes[] calldata sigs)
@@ -219,6 +262,17 @@ contract PolysiumPriceFeed {
             ok += 1;
         }
         if (ok < threshold) revert Threshold();
+    }
+
+    function _consumeNonce(bytes32 digest, bytes[] calldata sigs, uint256 nonce) internal {
+        address prev;
+        for (uint256 i; i < sigs.length; i++) {
+            address signer = _recover(digest, sigs[i]);
+            if (signer <= prev) revert BadSig();
+            if (signerCursor[signer] > nonce) revert Nonce();
+            signerCursor[signer] = nonce + 1;
+            prev = signer;
+        }
     }
 
     function _recover(bytes32 digest, bytes calldata sig) internal pure returns (address) {

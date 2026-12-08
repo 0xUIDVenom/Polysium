@@ -82,6 +82,7 @@ contract PolysiumVault {
     event Finalized(uint256 indexed id, uint8 winner);
     event Redeemed(uint256 indexed id, address indexed who, uint256 amount);
     event TeamFeesRouted(bool toVault);
+    event TeamFeesWithdrawn(address indexed to, uint256 amount);
 
     error NotOwner();
     error Closed();
@@ -196,19 +197,20 @@ contract PolysiumVault {
         emit Withdrawn(msg.sender, assets, shares);
     }
 
-    function buy(
-        uint256 id,
-        bool yes,
-        uint256 face,
-        uint16 priceBps,
-        uint64 observedAt,
-        uint256 nonce,
-        bytes[] calldata sigs
-    ) external {
+    function withdrawTeamFees(address to) external onlyOwner {
+        if (to == address(0)) revert ZeroAddress();
+        uint256 amount = teamFees;
+        if (amount == 0) revert Amount();
+        teamFees = 0;
+        _push(to, amount);
+        emit TeamFeesWithdrawn(to, amount);
+    }
+
+    function buy(uint256 id, bool yes, uint256 face) external {
         Market storage m = _open(id);
         if (!feed.tradingOpen()) revert Frozen();
-        uint16 mid = feed.acceptQuote(id, priceBps, observedAt, nonce, sigs);
-        m.lastAt = observedAt;
+        uint16 mid = feed.consume(id, yes ? 0 : 1, msg.sender);
+        m.lastAt = uint64(block.timestamp);
         m.lastPx = mid;
         uint256 px = _sidePx(m, mid, face, yes, true);
         uint256 cost = _ceil(face * px, 10_000);
@@ -235,15 +237,7 @@ contract PolysiumVault {
         emit Traded(id, msg.sender, yes, true, face, cost, uint16(px));
     }
 
-    function sell(
-        uint256 id,
-        bool yes,
-        uint256 face,
-        uint16 priceBps,
-        uint64 observedAt,
-        uint256 nonce,
-        bytes[] calldata sigs
-    ) external {
+    function sell(uint256 id, bool yes, uint256 face) external {
         Market storage m = _open(id);
         if (!feed.tradingOpen()) revert Frozen();
         if (face == 0 || face > 1_000_000e6) revert Amount();
@@ -252,8 +246,8 @@ contract PolysiumVault {
         } else if (noOf[id][msg.sender] < face) {
             revert Amount();
         }
-        uint16 mid = feed.acceptQuote(id, priceBps, observedAt, nonce, sigs);
-        m.lastAt = observedAt;
+        uint16 mid = feed.consume(id, yes ? 0 : 1, msg.sender);
+        m.lastAt = uint64(block.timestamp);
         m.lastPx = mid;
         uint256 px = _sidePx(m, mid, face, yes, false);
         uint256 gross = face * px / 10_000;
