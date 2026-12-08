@@ -14,7 +14,7 @@ forge script script/Deploy.s.sol:Deploy \
   --broadcast
 ```
 
-The script deploys pUSD (6 decimals, `drip()` mints 1,000 pUSD per address per hour), the exchange, and a starter board. Each `createMarket` call passes an opening price for outcome 0 (`1e18` = 100%). The seed reserves are weighted to that price in the same transaction. Pass `0` to open uniform (`1/n`). Allowed prices are `0.01e18`–`0.99e18`, and every other outcome must also be at least `0.01`. The starter board uses 18% Yes on Bitcoin $150k, 22% on Ether $8k, 35% on HYPE $80, 40% on Brent $90, 25% on a Gulf landfall, 45% Hold on the Fed, 48% Democrats for the House, and 42% Harbor. Do not follow creation with a separate buy to move the price off 50%.
+The script deploys pUSD (6 decimals, `drip()` mints 1,000 pUSD per address per hour), the exchange, and the curator's binary catalog. Each market's `endTime` is that market's `close_utc`, not a shared 90-day window. The opening Yes price is the catalog `starting_price_yes`, applied inside `createMarket`. A market whose close is already in the past is skipped. On chain 99801 only, the script also creates one QA market that closes 45 minutes after the deploy so resolve and redeem can be tested. Placeholder boards (Harbor, a flat 90-day end, multi-outcome questions) are not seeded.
 
 Caps set by the script:
 

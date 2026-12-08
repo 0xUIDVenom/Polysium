@@ -7,6 +7,7 @@ interface IQuote {
     function transfer(address to, uint256 amount) external returns (bool);
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
     function balanceOf(address account) external view returns (uint256);
+    function decimals() external view returns (uint8);
 }
 
 /// @title PolysiumExchange
@@ -103,6 +104,8 @@ contract PolysiumExchange {
     mapping(uint256 => mapping(address => uint256)) public balanceOf;
     mapping(address => mapping(address => bool)) public isApprovedForAll;
     mapping(uint256 => uint256) public totalSupply;
+    /// @notice Fees owed to the protocol recipient and to market creators. Pulled, never pushed.
+    mapping(address => uint256) public feesOwed;
 
     event MarketCreated(
         uint256 indexed id,
@@ -128,6 +131,7 @@ contract PolysiumExchange {
     event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event Paused(bool paused);
+    event FeesClaimed(address indexed account, uint256 amount);
     event Redeemed(uint256 indexed marketId, address indexed trader, uint256 gross, uint256 net);
     event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 amount);
     event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
@@ -149,6 +153,7 @@ contract PolysiumExchange {
     error CapExceeded();
     error Closed();
     error BadPrice();
+    error BadQuote();
 
     modifier nonReentrant() {
         if (_lock != 1) revert Reentrancy();
@@ -164,9 +169,19 @@ contract PolysiumExchange {
 
     constructor(address quote_, address feeRecipient_) {
         if (quote_ == address(0) || feeRecipient_ == address(0)) revert ZeroAddress();
+        if (IQuote(quote_).decimals() != 6) revert BadQuote();
         quote = IQuote(quote_);
         owner = msg.sender;
         feeRecipient = feeRecipient_;
+    }
+
+    /// @notice Pull accrued fees. A reverting or blocklisted recipient cannot freeze sells or redeems.
+    function claimFees() external nonReentrant {
+        uint256 amount = feesOwed[msg.sender];
+        if (amount == 0) revert NothingToRedeem();
+        feesOwed[msg.sender] = 0;
+        _push(msg.sender, amount);
+        emit FeesClaimed(msg.sender, amount);
     }
 
     function transferOwnership(address next) external onlyOwner {
@@ -687,8 +702,8 @@ contract PolysiumExchange {
         if (fee == 0) return;
         uint256 toCreator = MulDiv.mulDiv(fee, m.deployerFeeBps, 10_000);
         uint256 toProtocol = fee - toCreator;
-        if (toCreator > 0) _push(m.creator, toCreator);
-        if (toProtocol > 0) _push(feeRecipient, toProtocol);
+        if (toCreator > 0) feesOwed[m.creator] += toCreator;
+        if (toProtocol > 0) feesOwed[feeRecipient] += toProtocol;
     }
 
     function _pull(address from, uint256 amount) internal {

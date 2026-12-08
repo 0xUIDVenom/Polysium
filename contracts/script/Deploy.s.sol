@@ -5,8 +5,9 @@ import {Script, console2} from "forge-std/Script.sol";
 import {QuoteToken} from "../src/QuoteToken.sol";
 import {PolysiumExchange} from "../src/PolysiumExchange.sol";
 
-/// @notice Deploys pUSD + the exchange and seeds a starter board.
-/// Refuses every chain except Elysium testnet (99801) and a local Anvil (31337).
+/// @notice Deploys pUSD + the exchange and the curator's binary catalog.
+/// Each market uses its own close time. Refuses every chain except Elysium
+/// testnet (99801) and a local Anvil (31337).
 ///
 ///   PRIVATE_KEY=0x... forge script script/Deploy.s.sol:Deploy \
 ///     --rpc-url https://testnet-rpc.elysium.kinetiq.xyz --broadcast
@@ -29,31 +30,24 @@ contract Deploy is Script {
         quote.mint(vm.addr(pk), 200_000 * UNIT);
         quote.approve(address(ex), type(uint256).max);
 
-        uint64 end = uint64(block.timestamp + 90 days);
-        // Opening Yes price, 1e18 = 100%. Set in the same transaction as the seed.
-        _binary(ex, resolver, "Bitcoin above $150k by July?", "Yes if a printed BTC spot composite trades at or above 150,000 before July 1, 00:00 UTC.", "crypto", "Price", "https://polysium.app/resolution/btc-150k", end, 0.18e18);
-        _binary(ex, resolver, "Ether above $8,000 this quarter?", "Yes if a printed ETH spot composite trades at or above 8,000 before the quarter ends.", "crypto", "Price", "https://polysium.app/resolution/eth-8k", end, 0.22e18);
-        _binary(ex, resolver, "HYPE above $80 this month?", "Yes if the Hyperliquid HYPE mark trades at or above 80 before month end, 00:00 UTC.", "crypto", "Price", "https://polysium.app/resolution/hype-80", end, 0.35e18);
-        _binary(ex, resolver, "Brent above $90 before July?", "Yes if a front-month Brent print trades at or above 90 before July 1.", "commodities", "Fuel", "https://polysium.app/resolution/brent-90", end, 0.40e18);
-        _binary(ex, resolver, "Major Gulf landfall this season?", "Yes if a major hurricane makes landfall on the US Gulf coast this season.", "climate", "Storm", "https://polysium.app/resolution/gulf-landfall", end, 0.25e18);
+        // Curator catalog, Dec 8 2026. endTime is close_utc. Yes price is starting_price_yes.
+        _binary(ex, resolver, "Will BTC be at or above $47,000 at 16:00 UTC on Dec 15, 2026?", "YES if the Coinbase BTC-USD 1-minute candle opening at 16:00:00 UTC on Dec 15, 2026 is >= $47,000. Exact tie is YES. If that candle is missing, use the nearest prior close. If Coinbase is down, use Kraken then CoinGecko. No usable price within 24h voids the market.", "crypto", "Price", "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60", 1_797_350_400, 0.48e18);
+        _binary(ex, resolver, "Will BTC be at or above $50,000 at 16:00 UTC on Dec 29, 2026?", "YES if the Coinbase BTC-USD 1-minute candle opening at 16:00:00 UTC on Dec 29, 2026 is >= $50,000. Exact tie is YES. If that candle is missing, use the nearest prior close. If Coinbase is down, use Kraken then CoinGecko. No usable price within 24h voids the market.", "crypto", "Price", "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60", 1_798_560_000, 0.26e18);
+        _binary(ex, resolver, "Will ETH be at or above $1,500 at 16:00 UTC on Dec 15, 2026?", "YES if the Coinbase ETH-USD 1-minute candle opening at 16:00:00 UTC on Dec 15, 2026 is >= $1,500. Exact tie is YES. If that candle is missing, use the nearest prior close. If Coinbase is down, use Kraken then CoinGecko. No usable price within 24h voids the market.", "crypto", "Price", "https://api.exchange.coinbase.com/products/ETH-USD/candles?granularity=60", 1_797_350_400, 0.31e18);
+        _binary(ex, resolver, "Will SOL be at or above $60 at 16:00 UTC on Dec 15, 2026?", "YES if the Coinbase SOL-USD 1-minute candle opening at 16:00:00 UTC on Dec 15, 2026 is >= $60. Exact tie is YES. If that candle is missing, use the nearest prior close. If Coinbase is down, use Kraken then CoinGecko. No usable price within 24h voids the market.", "crypto", "Price", "https://api.exchange.coinbase.com/products/SOL-USD/candles?granularity=60", 1_797_350_400, 0.47e18);
+        _binary(ex, resolver, "Will HYPE be at or above $60 at 16:00 UTC on Dec 22, 2026?", "YES if the Coinbase HYPE-USD 1-minute candle opening at 16:00:00 UTC on Dec 22, 2026 is >= $60. Exact tie is YES. If that candle is missing, use the nearest prior close. If Coinbase is down, use Kraken then CoinGecko. No usable price within 24h voids the market.", "crypto", "Price", "https://api.exchange.coinbase.com/products/HYPE-USD/candles?granularity=60", 1_797_955_200, 0.41e18);
+        _binary(ex, resolver, "Will Arsenal beat Real Madrid in the Champions League on Dec 9?", "YES if Arsenal win after 90 minutes plus stoppage. Draw or a Real Madrid win is NO. No extra time. Trading closes at kick-off. Match not completed by Dec 12 23:59 UTC voids the market.", "sports", "Match", "https://www.bbc.co.uk/sport/football/live/cw808jljdgp2t", 1_796_846_400, 0.445e18);
+        _binary(ex, resolver, "Will Liverpool beat FC Porto in the Champions League on Dec 9?", "YES if Liverpool win after 90 minutes plus stoppage. Draw or a Porto win is NO. No extra time. Trading closes at kick-off. Match not completed by Dec 12 23:59 UTC voids the market.", "sports", "Match", "https://www.uefa.com/uefachampionsleague/", 1_796_846_400, 0.655e18);
+        _binary(ex, resolver, "Will Tyson Fury beat Anthony Joshua on Dec 11?", "YES if Fury wins by KO, TKO, RTD, DQ, or decision. Joshua winning is NO. Draw, no-contest, or a fight not held by Dec 14 23:59 UTC voids the market. Trading closes at 23:00 UTC.", "sports", "Fight", "https://www.matchroomboxing.com/events/fury-vs-joshua/", 1_797_030_000, 0.605e18);
+        _binary(ex, resolver, "Will Arsenal beat Bournemouth in the Premier League on Dec 13?", "YES if Arsenal win after 90 minutes plus stoppage. Draw or a Bournemouth win is NO. Trading closes at kick-off. Match not completed by Dec 16 23:59 UTC voids the market.", "sports", "Match", "https://www.premierleague.com/en/matches", 1_797_170_400, 0.605e18);
+        _binary(ex, resolver, "Will the Vikings beat the Patriots on Thursday Night Football, Dec 10?", "YES if the Minnesota Vikings win in regulation or overtime. A Patriots win is NO. A tie after overtime voids the market. Trading closes at kick-off, 8:15 PM ET.", "sports", "Match", "https://www.nfl.com/schedules/2026/by-week/week-14", 1_796_951_700, 0.68e18);
+        _binary(ex, resolver, "Will the 49ers beat the Chargers on Thursday Night Football, Dec 17?", "YES if the San Francisco 49ers win in regulation or overtime. A Chargers win is NO. A tie after overtime voids the market. Trading closes at kick-off, 8:15 PM ET.", "sports", "Match", "https://www.nfl.com/schedules/2026/by-week/week-15", 1_797_556_500, 0.44e18);
+        _binary(ex, resolver, "Will Indiana beat BYU in the College Football Playoff first round on Dec 18?", "YES if Indiana wins in regulation or overtime. A BYU win is NO. A replaced team, or a game not completed by Dec 23 23:59 UTC, voids the market. Trading closes at kick-off.", "sports", "Match", "https://collegefootballplayoff.com", 1_797_642_000, 0.47e18);
 
-        string[] memory fed = new string[](4);
-        fed[0] = "Hold";
-        fed[1] = "Cut 25bps";
-        fed[2] = "Cut 50bps";
-        fed[3] = "Hike";
-        ex.createMarket("Fed decision in March?", "Exactly one outcome settles Yes on the scheduled March decision.", "economics", "Rates", fed, false, end, resolver, 0, 0, SEED, CAP, "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", 0.45e18);
-
-        string[] memory house = new string[](2);
-        house[0] = "Democrats";
-        house[1] = "Republicans";
-        ex.createMarket("Who holds the House after the midterms?", "Settles to the party that seats a majority when the new House is sworn in.", "politics", "Elections", house, false, end, resolver, 0, 0, SEED, CAP, "https://clerk.house.gov/", 0.48e18);
-
-        string[] memory match_ = new string[](3);
-        match_[0] = "Harbor";
-        match_[1] = "Draw";
-        match_[2] = "Northshore";
-        ex.createMarket("Harbor FC vs Northshore", "Full time, including stoppage. Extra time is a separate market.", "sports", "Soccer", match_, false, end, resolver, 0, 0, SEED, CAP, "https://polysium.app/resolution/harbor-fc", 0.42e18);
+        // Testnet only: a short market so QA can settle and redeem without waiting for a catalog close.
+        if (block.chainid == 99801) {
+            _binary(ex, resolver, "QA: this market closes 45 minutes after deploy", "Test market for resolve and redeem. YES if the resolver settles outcome 0. Not a launch market.", "crypto", "QA", "https://polysium.app/resolution/qa", uint64(block.timestamp + 45 minutes), 0.5e18);
+        }
 
         quote.mint(QA, 1_000 * UNIT);
         vm.stopBroadcast();
@@ -76,6 +70,10 @@ contract Deploy is Script {
         uint64 end,
         uint256 openingPriceWad
     ) internal {
+        if (end <= block.timestamp) {
+            console2.log("skip past close", question);
+            return;
+        }
         string[] memory names = new string[](2);
         names[0] = "Yes";
         names[1] = "No";

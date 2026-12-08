@@ -471,4 +471,28 @@ contract PolysiumExchangeTest is Test {
         vm.expectRevert(PolysiumExchange.FeeTooHigh.selector);
         _create(2, false, 1, 0);
     }
+
+    function test_quoteMustUseSixDecimals() public {
+        BadDecimals bad = new BadDecimals();
+        vm.expectRevert(PolysiumExchange.BadQuote.selector);
+        new PolysiumExchange(address(bad), feeSink);
+    }
+}
+
+contract BadDecimals {
+    function decimals() external pure returns (uint8) {
+        return 18;
+    }
+
+    function transfer(address, uint256) external pure returns (bool) {
+        return true;
+    }
+
+    function transferFrom(address, address, uint256) external pure returns (bool) {
+        return true;
+    }
+
+    function balanceOf(address) external pure returns (uint256) {
+        return 0;
+    }
 }
