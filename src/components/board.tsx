@@ -256,7 +256,7 @@ function Gauge({ value }: { value: number }) {
   return (
     <span className="ml-auto shrink-0">
       <svg viewBox="0 0 36 22" className="h-8 w-12" aria-hidden>
-        <path d="M3 19a15 15 0 0 1 30 0" fill="none" stroke="#1e2133" strokeWidth="3" />
+        <path d="M3 19a15 15 0 0 1 30 0" fill="none" stroke="#262a34" strokeWidth="3" />
         <path d="M3 19a15 15 0 0 1 30 0" fill="none" stroke="#8b9cff" strokeWidth="3" strokeDasharray="50" strokeDashoffset={offset} />
       </svg>
     </span>

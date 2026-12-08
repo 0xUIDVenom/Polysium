@@ -14,7 +14,7 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Polysium — The prediction market for Elysium" },
       { name: "description", content: "The prediction market for Elysium." },
-      { name: "theme-color", content: "#000000" },
+      { name: "theme-color", content: "#0c0e13" },
       { property: "og:title", content: "Polysium" },
       { property: "og:description", content: "The prediction market for Elysium." },
       { property: "og:image", content: "https://polysium.app/og.png" },
