@@ -57,6 +57,14 @@ interface IUniV3Factory {
     function getPool(address tokenA, address tokenB, uint24 fee) external view returns (address pool);
 }
 
+interface IMontraHook {
+    function claim(bytes32 poolId, address to) external returns (uint256);
+}
+
+interface IFeeSplitter {
+    function collect(address to, uint256 amount) external returns (uint256);
+}
+
 interface ISwapRouter02 {
     struct ExactInputSingleParams {
         address tokenIn;
@@ -77,6 +85,8 @@ contract VaultFeeSink {
     address public constant ROUTER = 0x2d01411773c8C24805306E89A41F7855C3c4Fe65;
     address public constant CANONICAL_POOL = 0xDa1D723b149736fD1D33373D5596612070c9eFBc;
     address public constant FACTORY = 0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f;
+    /// @notice Montra LaunchHook on Elysium. claim() pays native HYPE only if msg.sender is the recipient.
+    address public constant MONTRA_HOOK = 0x6b1216A40B65c83e9c9e18a562C446697B8cf8EC;
     uint24 public constant CANONICAL_FEE = 500;
     uint256 public constant MAX_SLIPPAGE_BPS = 100;
     uint256 public constant MIN_INTERVAL = 15 minutes;
@@ -96,6 +106,8 @@ contract VaultFeeSink {
     event VaultSet(address indexed vault);
     event Swapped(address indexed token, uint256 amountIn, uint256 usdcOut, uint256 minOut);
     event Funded(address indexed vault, uint256 amount);
+    event MontraClaimed(bytes32 indexed poolId, uint256 amount);
+    event SplitCollected(address indexed splitter, uint256 amount);
 
     error ZeroAddress();
     error NotSetter();
@@ -114,6 +126,7 @@ contract VaultFeeSink {
     error ApproveFailed();
     error Reentrancy();
     error Div();
+    error Splitter();
 
     modifier nonReentrant() {
         if (locked != 1) revert Reentrancy();
@@ -151,6 +164,25 @@ contract VaultFeeSink {
         address sell = token == address(0) ? WHYPE : token;
         fairOut = _quote(sell, amount);
         minOut = _mulDiv(fairOut, 10_000 - MAX_SLIPPAGE_BPS, 10_000);
+    }
+
+    /// @notice Pull this pool's creator fees. Montra pays native HYPE only when the caller
+    ///         is the recipient, so this contract must be that recipient. Anyone may poke it.
+    ///         The HYPE is paid here, never to the caller.
+    function claimMontra(bytes32 poolId) external nonReentrant returns (uint256 amount) {
+        amount = IMontraHook(MONTRA_HOOK).claim(poolId, address(this));
+        emit MontraClaimed(poolId, amount);
+    }
+
+    /// @notice Collect this contract's share from a Montra FeeSplitter. The splitter is the
+    ///         hook recipient on a 50/50 launch. Anyone may call distribute() on the splitter
+    ///         first. Only this contract can collect its own slot, and the HYPE is paid here.
+    function collectSplit(address splitter, uint256 amount) external nonReentrant returns (uint256 paid) {
+        if (splitter == address(0) || splitter == MONTRA_HOOK || splitter == ROUTER || splitter == CANONICAL_POOL) {
+            revert Splitter();
+        }
+        paid = IFeeSplitter(splitter).collect(address(this), amount);
+        emit SplitCollected(splitter, paid);
     }
 
     /// @notice Anyone may push the sink's USDC into the vault.

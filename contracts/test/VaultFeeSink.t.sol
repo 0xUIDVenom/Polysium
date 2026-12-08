@@ -4,12 +4,27 @@ pragma solidity 0.8.26;
 import {Test} from "forge-std/Test.sol";
 import {VaultFeeSink} from "../src/VaultFeeSink.sol";
 
+contract MockMontra {
+    function claim(bytes32, address to) external returns (uint256) {
+        (bool ok,) = to.call{value: 0.2 ether}("");
+        require(ok, "pay");
+        return 0.2 ether;
+    }
+
+    function collect(address to, uint256 amount) external returns (uint256) {
+        (bool ok,) = to.call{value: amount}("");
+        require(ok, "pay");
+        return amount;
+    }
+}
+
 library Addr {
     address internal constant USDC = 0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65;
     address internal constant WHYPE = 0xbA876237B0F021A6c6D852d6c26E107997cC5E81;
     address internal constant ROUTER = 0x2d01411773c8C24805306E89A41F7855C3c4Fe65;
     address internal constant CANONICAL_POOL = 0xDa1D723b149736fD1D33373D5596612070c9eFBc;
     address internal constant FACTORY = 0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f;
+    address internal constant MONTRA = 0x6b1216A40B65c83e9c9e18a562C446697B8cf8EC;
 }
 
 contract MockERC20 {
@@ -378,6 +393,23 @@ contract VaultFeeSinkTest is Test {
         vm.expectRevert(VaultFeeSink.NoPool.selector);
         sink.swapAndFund(address(other), 10e6);
         assertEq(other.balanceOf(address(sink)), 10e6);
+    }
+
+    function test_claimMontraPaysTheSinkNotTheCaller() public {
+        MockMontra montra = new MockMontra();
+        vm.etch(Addr.MONTRA, address(montra).code);
+        vm.deal(Addr.MONTRA, 1 ether);
+        uint256 before = address(sink).balance;
+        uint256 got = sink.claimMontra(bytes32("pool"));
+        assertEq(got, 0.2 ether);
+        assertEq(address(sink).balance - before, 0.2 ether);
+        assertEq(Addr.MONTRA.balance, 0.8 ether);
+
+        MockMontra splitter = new MockMontra();
+        vm.deal(address(splitter), 1 ether);
+        uint256 paid = sink.collectSplit(address(splitter), 0.25 ether);
+        assertEq(paid, 0.25 ether);
+        assertEq(address(sink).balance - before, 0.45 ether);
     }
 
     function test_setterHasNoSweep() public {

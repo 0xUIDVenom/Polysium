@@ -17,7 +17,7 @@ const infoUrl = process.env.HL_INFO_URL || "https://api.hyperliquid.xyz/info";
 const chainId = Number(process.env.CHAIN_ID || 99901);
 const rpc = process.env.RPC_URL || "https://rpc.elysium.kinetiq.xyz";
 const feed = process.env.FEED_ADDRESS;
-const sink = process.env.SINK_ADDRESS || "0x4499aB4fec372f19B09a2a89a8535d2C2CD1dED0";
+const sink = process.env.SINK_ADDRESS || "0x2443C738edacFC4d6Df06ff50C50d34Ed83A00CE";
 const keys = (process.env.SIGNER_PKS || "").split(",").map((s) => s.trim()).filter(Boolean);
 
 function outcomeCoin(outcome, side = 0) {
@@ -109,6 +109,21 @@ async function keeper() {
   if (!pk) throw new Error("KEEPER_PK is required");
   const account = privateKeyToAccount(pk);
   const client = createPublicClient({ transport: http(rpc) });
+  const poolId = process.env.MONTRA_POOL_ID;
+  if (poolId) {
+    const claimData = encodeFunctionData({
+      abi: parseAbi(["function claimMontra(bytes32 poolId) returns (uint256)"]),
+      functionName: "claimMontra",
+      args: [poolId],
+    });
+    if (process.env.KEEPER_SEND !== "1") {
+      console.log(JSON.stringify({ sink, call: "claimMontra", poolId, dryRun: true }));
+    } else {
+      const wallet = createWalletClient({ account, transport: http(rpc) });
+      const hash = await wallet.sendTransaction({ account, to: sink, data: claimData, chain: null });
+      console.log(JSON.stringify({ sink, call: "claimMontra", poolId, hash }));
+    }
+  }
   const balance = await client.getBalance({ address: sink });
   const min = 10n ** 17n;
   const data = encodeFunctionData({

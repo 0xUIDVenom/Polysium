@@ -2,6 +2,10 @@
   "contract": "VaultFeeSink",
   "source": "src/VaultFeeSink.sol",
   "doNotEditSource": true,
+  "retired": {
+    "address": "0x4499aB4fec372f19B09a2a89a8535d2C2CD1dED0",
+    "reason": "Montra claim() reverts unless msg.sender is the fee recipient. That bytecode cannot call the hook, so fees would sit unclaimed if this address were pasted into Montra. Do not use it."
+  },
   "compiler": {
     "solc": "0.8.26",
     "optimizer": true,
@@ -20,20 +24,10 @@
   "factoryKind": "Arachnid deterministic deployment proxy. calldata = salt (32 bytes) ++ init code.",
   "saltLabel": "PolysiumVaultFeeSink.v1",
   "salt": "0x77faf587e0fc3d1e22cbf8a1d0ee3f7cf7c6d3608714d8a4a3f1aadb23c32c6f",
-  "initcodeHash": "0x404fe0d2f2c8319f6edfcbc5d0295cfe361e1b0b98c3b02eaea55fb74b7bc1bc",
-  "creationBytes": 8961,
-  "deployedBytes": 8770,
-  "predicted": "0x4499aB4fec372f19B09a2a89a8535d2C2CD1dED0",
+  "initcodeHash": "0xd48759f671285152ff51e9d23230abc3334fe90fac13a940a1440acd8cadbe6a",
+  "creationBytes": 9638,
+  "predicted": "0x2443C738edacFC4d6Df06ff50C50d34Ed83A00CE",
   "mainnetCodeAtPredicted": "0x",
-  "forkProof": {
-    "rpc": "https://rpc.elysium.kinetiq.xyz",
-    "forkBlock": 20286031,
-    "tx": "0x33e3101defd511a9547880f884959fadf94d8c8d09dd90012a6b29b24fafd8a7",
-    "status": "0x1",
-    "gasUsed": 1977677,
-    "codeSize": 8770,
-    "setter": "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd",
-    "vault": "0x0000000000000000000000000000000000000000"
-  },
+  "montraHook": "0x6b1216A40B65c83e9c9e18a562C446697B8cf8EC",
   "deployCommand": "cd contracts && BYTECODE=$(FOUNDRY_PROFILE=sink forge inspect VaultFeeSink bytecode) && ARGS=$(cast abi-encode \"constructor(address)\" 0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd) && INIT=${BYTECODE}${ARGS:2} && SALT=0x77faf587e0fc3d1e22cbf8a1d0ee3f7cf7c6d3608714d8a4a3f1aadb23c32c6f && cast send 0x4e59b44847b379578588920cA78FbF26c0B4956C ${SALT}${INIT:2} --rpc-url https://rpc.elysium.kinetiq.xyz --ledger"
 }

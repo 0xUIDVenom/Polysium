@@ -7,7 +7,7 @@ import { Shell } from "@/components/shell";
 import { demoMode } from "@/lib/demo";
 import { activeChain } from "@/lib/chains";
 
-const SINK = "0x4499aB4fec372f19B09a2a89a8535d2C2CD1dED0" as const;
+const SINK = "0x2443C738edacFC4d6Df06ff50C50d34Ed83A00CE" as const;
 const USDC = "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65" as const;
 const vaultAddress = (import.meta.env.VITE_VAULT_ADDRESS as string | undefined)?.trim() ?? "";
 const vault = /^0x[a-fA-F0-9]{40}$/.test(vaultAddress) ? (vaultAddress as `0x${string}`) : undefined;
