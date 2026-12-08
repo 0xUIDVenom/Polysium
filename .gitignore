@@ -1,0 +1,15 @@
+node_modules
+dist
+.output
+.nitro
+.vercel
+.env
+.env.local
+.env.*.local
+*.log
+.tanstack
+.DS_Store
+contracts/cache
+contracts/out
+contracts/broadcast
+contracts/lib
