@@ -14,7 +14,9 @@ Files in this folder. Icons are used only to identify the asset in market cards 
 | avax.svg | Avalanche | same | CC0 1.0 |
 | link.svg | Chainlink | same | CC0 1.0 |
 | hype.svg | Hyperliquid (HYPE), blob mark, green | Official Hyperliquid brand kit, "Hyperliquid SVG format.zip" linked from https://hyperliquid.gitbook.io/hyperliquid-docs/brand-kit (file Hyperliquid_Blob_Green.svg) | NOT open-licensed. Trademark of Hyper Foundation (blob logo registered in CN/EU/UK; HYPERLIQUID, HYPE, HYPURR are trademarks). Subject to the Hyper Foundation Trademark Usage and Licensing Guidelines. Used unmodified, only to identify the asset. Needs owner/Chef OK. |
-| kinetiq.svg | Kinetiq, colorized logomark | Official Kinetiq brand page https://kinetiq.xyz/brand (file https://kinetiq.xyz/assets/brand/kinetiq/kinetiq-logomark-colorized.svg) | NOT open-licensed. Trademark of Kinetiq. The brand page says: use the files as supplied, do not recolor/alter/add effects, and "Not sure whether a use is covered? Ask before you publish." Used unmodified, only to identify Kinetiq/Elysium. Needs owner/Chef OK. |
+| kinetiq.svg | Kinetiq, colorized logomark | Official Kinetiq brand page https://kinetiq.xyz/brand (file https://kinetiq.xyz/assets/brand/kinetiq/kinetiq-logomark-colorized.svg) | NOT open-licensed. Trademark of Kinetiq. Used unmodified, only to identify Kinetiq. |
+| khype.svg | kHYPE token icon | Official Kinetiq brand page, https://kinetiq.xyz/assets/brand/tokens/khype.svg | NOT open-licensed. Trademark of Kinetiq. Used unmodified, only to identify kHYPE. |
+| elysium.svg | Elysium logomark and wordmark, light | Kinetiq site asset `elysium-logomark-wordmark-light`. Used unmodified. The card crops to the mark with CSS. | NOT open-licensed. Trademark of Kinetiq. |
 
 Notes
 - Source for the CC0 set: npm package cryptocurrency-icons 0.18.1 (license field CC0-1.0). Its color icons are 32x32 viewBox circles; they scale fine as vectors.

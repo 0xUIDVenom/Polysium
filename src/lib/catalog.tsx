@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAccount } from "wagmi";
 import { exchangeConfigured } from "@/lib/chains";
+import { catalogRows } from "@/lib/catalog-source";
 import { buildDemoMarkets, demoMode } from "@/lib/demo";
 import { useDemoBook } from "@/lib/demo-book";
 import type { Market } from "@/lib/markets";
@@ -67,7 +68,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Catalog>(() => {
     if (demoMode) {
-      const list = buildDemoMarkets().map((market) => ({
+      const list = buildDemoMarkets(Date.now(), catalogRows()).map((market) => ({
         ...market,
         outcomes: market.outcomes.map((outcome, index) => {
           const held = positions.find((row) => row.marketId === market.id && row.outcome === index);

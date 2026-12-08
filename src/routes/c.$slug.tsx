@@ -1,7 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
 import { DenseCard } from "@/components/board";
-import { categoryLabel, CATEGORIES } from "@/lib/markets";
+import { categoryLabel } from "@/lib/markets";
 import { useCatalog } from "@/lib/catalog";
 
 export const Route = createFileRoute("/c/$slug")({
@@ -16,8 +16,7 @@ export const Route = createFileRoute("/c/$slug")({
 
 function CategoryPage() {
   const { slug } = Route.useParams();
-  const known = CATEGORIES.some((c) => c.slug === slug);
-  if (!known) throw notFound();
+  if (!/^[a-z0-9-]{1,40}$/.test(slug)) throw notFound();
   return (
     <Shell>
       <CategoryBody slug={slug} />

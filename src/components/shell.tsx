@@ -38,6 +38,15 @@ function Frame({ children }: { children: ReactNode }) {
   const [more, setMore] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const hits = useMemo(() => catalog.search(q), [catalog, q]);
+  const navCategories = useMemo(() => {
+    const hidden = new Set(["trending", "live", "mentions", "climate", "commodities"]);
+    const listed = CATEGORIES.filter((c) => !hidden.has(c.slug));
+    const seen = new Set(CATEGORIES.map((c) => c.slug));
+    const extra = [...new Set(catalog.markets.map((market) => market.category))]
+      .filter((slug) => slug && !seen.has(slug) && !hidden.has(slug))
+      .map((slug) => ({ slug, label: categoryLabel(slug) }));
+    return [...listed, ...extra];
+  }, [catalog.markets]);
   const wrongNetwork = isConnected && chainId !== activeChain.id;
   const explorer = activeChain.blockExplorers.default.url;
   const searchRef = useRef<HTMLInputElement>(null);
@@ -156,7 +165,7 @@ function Frame({ children }: { children: ReactNode }) {
             <Link to="/c/$slug" params={{ slug: "live" }} className="shrink-0 px-2 py-2 text-sm text-muted">Breaking</Link>
             <Link to="/c/$slug" params={{ slug: "trending" }} className="shrink-0 px-2 py-2 text-sm text-muted">New</Link>
             <span className="mx-2 h-4 w-px shrink-0 bg-line" />
-            {CATEGORIES.filter((c) => !["trending", "live", "mentions", "climate", "commodities"].includes(c.slug)).map((c) => (
+            {navCategories.map((c) => (
               <Link
                 key={c.slug}
                 to="/c/$slug"

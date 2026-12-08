@@ -40,11 +40,11 @@ export function DenseCard({ market }: { market: Market }) {
   const change = (market.outcomes[0]?.price ?? 0) - (market.outcomes[0]?.history[0] ?? market.outcomes[0]?.price ?? 0);
 
   return (
-    <article className="card-lift flex min-h-52 flex-col rounded-xl border border-line bg-surface p-3">
+    <article className="card-lift flex min-h-52 min-w-0 flex-col rounded-xl border border-line bg-surface p-3">
       <button onClick={open} className="text-left">
-        <div className="flex items-start gap-2">
+        <div className="flex min-w-0 items-start gap-2">
           <AssetIcon market={market} className="size-8" />
-          <span className="line-clamp-2 text-[13px] leading-snug font-semibold">{market.title}</span>
+          <span className="min-w-0 flex-1 line-clamp-2 text-[13px] leading-snug font-semibold">{market.title}</span>
           {layout === "updown" ? <Gauge value={market.outcomes[0]?.price ?? 50} /> : null}
         </div>
       </button>
@@ -75,12 +75,12 @@ export function DenseCard({ market }: { market: Market }) {
           </div>
         ) : (
           <ul className="space-y-1.5">
-            {market.outcomes.slice(0, 3).map((outcome) => (
-              <li key={outcome.id} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{outcome.name}</span>
-                <span className="w-9 text-right text-[13px] font-semibold tabular-nums">{Math.round(outcome.price)}%</span>
-                <button onClick={open} className="btn-yes h-7 rounded-lg bg-yes px-2 text-[11px] font-semibold text-yes-fg">Yes</button>
-                <button onClick={open} className="btn-no h-7 rounded-lg bg-no px-2 text-[11px] font-semibold text-no-fg">No</button>
+            {market.outcomes.slice(0, 4).map((outcome) => (
+              <li key={outcome.id} className="grid grid-cols-[minmax(0,1fr)_2.5rem_2.4rem_2.4rem] items-center gap-1">
+                <span className="truncate text-[13px] text-muted">{outcome.name}</span>
+                <span className="text-right text-[13px] font-semibold text-fg tabular-nums">{Math.round(outcome.price)}%</span>
+                <button onClick={open} className="btn-yes h-7 bg-yes text-[11px] font-semibold text-yes-fg">Yes</button>
+                <button onClick={open} className="btn-no h-7 bg-no text-[11px] font-semibold text-no-fg">No</button>
               </li>
             ))}
           </ul>
@@ -223,14 +223,15 @@ function Featured({
             {market.title}
           </button>
           <div className="mt-4 space-y-2">
-            {market.outcomes.slice(0, 3).map((outcome) => (
-              <div key={outcome.id} className="flex items-center gap-2">
-                <span className="w-28 truncate text-sm">{outcome.name}</span>
-                <button
-                  onClick={() => void nav({ to: "/market/$id", params: { id: market.id } })}
-                  className={`h-9 flex-1 text-sm font-semibold text-white ${outcome.name === "No" || outcome.name === "Down" ? "btn-no bg-no" : "btn-yes bg-yes"}`}
-                >
-                  {outcome.name} {cents(outcome.price)}¢
+            {market.outcomes.slice(0, 4).map((outcome) => (
+              <div key={outcome.id} className="grid grid-cols-[minmax(0,1fr)_3rem_4.5rem_4.5rem] items-center gap-2">
+                <span className="truncate text-sm">{outcome.name}</span>
+                <span className="text-right text-sm font-semibold tabular-nums">{Math.round(outcome.price)}%</span>
+                <button onClick={() => void nav({ to: "/market/$id", params: { id: market.id } })} className="btn-yes h-9 bg-yes text-sm font-semibold text-yes-fg">
+                  Yes {cents(outcome.price)}¢
+                </button>
+                <button onClick={() => void nav({ to: "/market/$id", params: { id: market.id } })} className="btn-no h-9 bg-no text-sm font-semibold text-no-fg">
+                  No {cents(100 - outcome.price)}¢
                 </button>
               </div>
             ))}

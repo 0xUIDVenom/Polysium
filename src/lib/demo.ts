@@ -71,8 +71,12 @@ function closes(iso: string) {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
-export function buildDemoMarkets(now = Date.now()): Market[] {
-  return (catalog.markets as LaunchMarket[]).map((row) => {
+export function pickCatalogRows(full: LaunchMarket[] | undefined, launchRows: LaunchMarket[]): LaunchMarket[] {
+  return full && full.length > 0 ? full : launchRows;
+}
+
+export function buildDemoMarkets(now = Date.now(), rows: LaunchMarket[] = catalog.markets as LaunchMarket[]): Market[] {
+  return rows.map((row) => {
     const yes = Math.round(row.yes * 10) / 10;
     const no = Math.round((100 - yes) * 10) / 10;
     const end = Date.parse(row.close_utc);

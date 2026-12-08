@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildDemoMarkets, priceHistory, resolveDemo } from "./demo.ts";
+import { buildDemoMarkets, pickCatalogRows, priceHistory, resolveDemo } from "./demo.ts";
+import { marketIcon } from "./market-icon.ts";
 
 const NOW = Date.parse("2026-12-08T18:00:00Z");
 
@@ -45,6 +46,29 @@ describe("buildDemoMarkets", () => {
   it("adds rolling 5-minute up or down markets", () => {
     const ids = markets.filter((market) => market.layout === "updown").map((market) => market.id);
     assert.deepEqual(ids.sort(), ["btc-up-5m", "eth-up-5m", "hype-up-5m", "sol-up-5m"]);
+  });
+});
+
+describe("catalog file", () => {
+  it("prefers markets.json when it has rows and otherwise keeps the launch set", () => {
+    const launch = [{ id: "launch" }] as never;
+    const full = [{ id: "full" }] as never;
+    assert.equal(pickCatalogRows(full, launch)[0].id, "full");
+    assert.equal(pickCatalogRows([], launch)[0].id, "launch");
+    assert.equal(pickCatalogRows(undefined, launch)[0].id, "launch");
+  });
+
+  it("gives every launch market a real icon, including HYPE", () => {
+    const board = buildDemoMarkets(NOW);
+    for (const market of board) {
+      const icon = marketIcon(market);
+      assert.match(icon.src, /^\/icons\/.+\.svg$/);
+    }
+    const hype = board.filter((market) => market.id.startsWith("hype"));
+    assert.ok(hype.length >= 2);
+    for (const market of hype) assert.equal(marketIcon(market).src, "/icons/assets/hype.svg");
+    assert.equal(marketIcon({ id: "khype-peg", title: "kHYPE", tag: "LST", category: "elysium" }).src, "/icons/assets/khype.svg");
+    assert.equal(marketIcon({ id: "elysium-tvl", title: "Elysium TVL", tag: "Chain", category: "elysium" }).src, "/icons/assets/elysium.svg");
   });
 });
 
