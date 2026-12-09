@@ -1,0 +1,12 @@
+{
+  "name": "polysium-signer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "keys": "node generate-keys.mjs"
+  },
+  "dependencies": {
+    "viem": "2.58.10"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "chainId": 99901,
+  "explorer": "https://elysium.kinetiq.xyz/explorer",
+  "github": "https://github.com/0xUIDVenom/Polysium",
+  "contracts": [
+    {
+      "name": "Exchange",
+      "address": "0x0888f39239835bc91ec82a70f74dd6dff9a073fe",
+      "note": "deployed"
+    },
+    {
+      "name": "USDC",
+      "address": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+      "note": "quote token, 6 decimals"
+    }
+  ]
+}

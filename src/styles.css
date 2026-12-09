@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0c0e13;
+  --color-surface: #1c1f27;
+  --color-surface-2: #242833;
+  --color-fg: #f4f5f8;
+  --color-muted: #9aa3af;
+  --color-line: #262a34;
+  --color-primary: #6e7cf5;
+  --color-primary-ink: #ffffff;
+  --color-glow: #8b9cff;
+  --color-up: #1f9d55;
+  --color-down: #e23b4a;
+  --color-yes: #1f9d55;
+  --color-yes-fg: #ffffff;
+  --color-no: #e23b4a;
+  --color-no-fg: #ffffff;
+  --color-info: #aeb8ff;
+  --color-series: #d5d8de;
+  --color-faint: #9aa3af;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  body {
+    font-family: var(--font-sans);
+    background: var(--color-bg);
+    color: var(--color-fg);
+    min-height: 100vh;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-glow);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-primary) 35%, transparent);
+  }
+}
+
+h1, h2, h3, p, a, button, span {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .card-lift {
+    min-width: 0;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.ticker-track {
+  animation: ticker 48s linear infinite;
+}
+
+@keyframes ticker {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.card-lift {
+  transition: border-color 160ms ease, transform 160ms ease, background 160ms ease;
+}
+.card-lift:hover {
+  background: #242833;
+  border-color: #343846;
+  transform: translateY(-1px);
+}
+.btn-yes,
+.btn-no,
+.btn-chip {
+  border-radius: 8px;
+  transition: filter 120ms ease, transform 80ms ease, background 120ms ease;
+}
+.btn-yes:hover,
+.btn-no:hover,
+.btn-chip:hover {
+  filter: brightness(1.08);
+}
+.btn-yes:active,
+.btn-no:active,
+.btn-chip:active {
+  transform: scale(0.98);
+}
+.btn-yes:disabled,
+.btn-no:disabled {
+  opacity: 0.45;
+  filter: none;
+  transform: none;
+}
+.nav-underline {
+  box-shadow: inset 0 -2px 0 #8b9cff;
+}
+.shimmer {
+  background: linear-gradient(90deg, #1c1f27 0%, #242833 50%, #1c1f27 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+@keyframes shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+.pulse-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse-dot 1.4s ease-out infinite;
+}
+@keyframes pulse-dot {
+  0% { opacity: 0.7; }
+  70% { opacity: 0; }
+  100% { opacity: 0; }
+}
+.mark-glow {
+  filter: drop-shadow(0 0 10px rgb(139 156 255 / 0.45));
+}
+.flash-up {
+  animation: flash-up 0.7s ease;
+}
+.flash-down {
+  animation: flash-down 0.7s ease;
+}
+@keyframes flash-up {
+  0% {
+    color: #22c38e;
+  }
+}
+@keyframes flash-down {
+  0% {
+    color: #f0526a;
+  }
+}
+.live-pip {
+  animation: pip 1.3s ease-in-out infinite;
+}
+@keyframes pip {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track,
+  .live-pip,
+  .flash-up,
+  .flash-down,
+  .card-lift,
+  .mark-glow {
+    animation: none;
+    transition: none;
+    filter: none;
+  }
+}
