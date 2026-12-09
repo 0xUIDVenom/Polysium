@@ -1,15 +1,25 @@
 # Social storage
 
-Comments, follows, and profile edits are stored only when `DATABASE_URL` is set. Without it, the app shows empty lists. It does not invent users, comments, or PnL.
+Comments, callouts, and wallet sessions are stored when `POSTGRES_URL` or `DATABASE_URL` is set. Use Neon (Vercel Marketplace) or any Postgres. `npm run build` applies `migrations/0001_social.sql`, `migrations/0002_social_profile.sql`, and `migrations/0003_social_layer.sql` when `DATABASE_URL` is present. Point `DATABASE_URL` at the same database as `POSTGRES_URL` if the host only injects one of them into the build.
 
-Use Neon or Vercel Postgres. The same URL the app already uses for migrations is enough.
+| Variable               | Where  | Purpose                                                                                                                                                                                                                                 |
+| ---------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`         | server | Postgres connection string. Also the migrator.                                                                                                                                                                                          |
+| `POSTGRES_URL`         | server | Accepted alias. Used when `DATABASE_URL` is empty.                                                                                                                                                                                      |
+| `ELYSIUM_RPC_URL`      | server | RPC for badges and call snapshots. Defaults to `https://rpc.elysium.kinetiq.xyz`.                                                                                                                                                       |
+| `SIWE_DOMAINS`         | server | Comma-separated SIWE allowlist. Defaults to `polysium.app,www.polysium.app`. Localhost is added only when both `VERCEL_ENV` and `NODE_ENV` are not `production`. Production rejects `http://` origins and sets `Secure` on the cookies. |
+| `VITE_CHAIN`           | build  | `mainnet` reads the exchange in `public/deployments/99901.json`.                                                                                                                                                                        |
+| `VITE_ELYSIUM_RPC_URL` | build  | Browser RPC. The server does not read this.                                                                                                                                                                                             |
 
-```bash
-DATABASE_URL=postgres://user:password@host/db
-```
+No new secret is required. Sign-in is an EIP-191 signature over a one-time nonce. The session token is an httpOnly `SameSite=Lax` cookie named `polysium_session`. It is not a password, email, or phone number.
 
-`npm run build` applies `migrations/0001_social.sql` and `migrations/0002_social_profile.sql` when that variable is present.
+Without either database URL:
 
-A comment or profile edit is an EIP-191 message signed by the wallet. The server checks the signature, strips HTML, and limits a wallet to one comment every 15 seconds. Nothing is posted to X automatically. Share buttons only open an X intent.
+- `VERCEL_ENV=production` serves comments and callouts as **Comments coming soon**. Reads return 200. Writes return 503 JSON. The page does not throw.
+- Local dev and Vercel preview use an in-memory store so the UI can be tried. That data disappears when the process stops.
 
-X linking uses Privy when `VITE_PRIVY_APP_ID` is set. The app does not ship an app id of its own. If that variable is empty, the profile page skips the X link control and still shows a handle that was saved with a wallet signature.
+Profit badges are computed from `Traded` and `Redeemed` logs on the exchange, marked at `outcomeBoard` prices, and cached in the server process for 45 seconds. Each badge links to `https://elysium.kinetiq.xyz/explorer/address/`.
+
+The HTTP API is `/api/social/*` (status, auth, comments, calls, leaderboard, chain, admin hide). The owner address `0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd` can hide a comment or call by signing a fresh admin message. A comment or call is plain text: tags are stripped, links are replaced, and a short profanity list is rejected.
+
+Market pages pass a `marketKey`. A later 5-minute rounds page can use the same panel with its own key, for example `round:btc:<windowStart>`.

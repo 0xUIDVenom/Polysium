@@ -85,7 +85,7 @@ function MarketBody({ id }: { id: string }) {
         <p className="mt-2 text-sm text-muted">That market is not on the board yet.</p>
         <section className="mx-auto mt-6 max-w-xl rounded-xl border border-line bg-surface p-4 text-left">
           <h2 className="text-sm font-semibold">Comments</h2>
-          <p className="mt-2 text-sm text-muted">No comments. A wallet signature is required, and nothing is stored until a database is configured.</p>
+          <p className="mt-2 text-sm text-muted">Comments coming soon</p>
           <textarea disabled placeholder="Comment with your wallet" className="mt-3 h-20 w-full rounded-xl border border-line bg-bg p-3 text-sm" />
           <button disabled className="mt-2 min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink opacity-60">Post</button>
         </section>
@@ -104,7 +104,7 @@ function MarketBody({ id }: { id: string }) {
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-12">
-      <article className="lg:col-span-8">
+      <article className="pb-[52vh] lg:col-span-8 lg:pb-0">
         <p className="text-xs text-muted">{market.tag === "KNTQ" ? "KNTQ · Elysium" : `${categoryLabel(market.category)} · ${market.tag}`}</p>
         <div className="mt-2 flex items-start gap-3">
           <AssetIcon market={market} className="size-10" />
@@ -205,7 +205,7 @@ function UpDown({
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-12">
-      <article className="lg:col-span-8">
+      <article className="pb-[52vh] lg:col-span-8 lg:pb-0">
         <div className="flex items-start gap-3">
           <AssetIcon market={market} className="size-10" />
           <div>
