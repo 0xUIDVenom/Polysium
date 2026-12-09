@@ -2,7 +2,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, keccak256, toBytes, toHex } from "viem";
 import { Shell } from "@/components/shell";
-import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
+import {
+  deployBlock as recordedBlock,
+  elysium,
+  exchangeAddress as recordedExchange,
+  feeReserveAddress as recordedReserve,
+  swapHelperAddress as recordedSwap,
+} from "@/lib/chains";
 import { AERO_HYPE_USDC, RAMSES_HYPE_USDC } from "@/lib/elysium-dex";
 import roundsArtifact from "@/lib/rounds-deploy.json";
 import twapArtifact from "@/lib/twap-deploy.json";
@@ -149,8 +155,8 @@ function DeployPage() {
   const [hypeBalance, setHypeBalance] = useState(0n);
   const [checks, setChecks] = useState<CheckRow[]>([]);
   const [copied, setCopied] = useState(false);
-  const [feeReserve, setFeeReserve] = useState("");
-  const [swapHelper, setSwapHelper] = useState("");
+  const [feeReserve, setFeeReserve] = useState<string>(recordedReserve);
+  const [swapHelper, setSwapHelper] = useState<string>(recordedSwap);
   const [safeOwner, setSafeOwner] = useState<string>(LAUNCH_OWNER);
   const [eoaAck, setEoaAck] = useState(false);
   const [ownerCode, setOwnerCode] = useState<"idle" | "checking" | "safe" | "eoa" | "unread">("idle");
@@ -189,8 +195,8 @@ function DeployPage() {
         setDeployBlock(saved.deployBlock || "0");
         setCreated(saved.markets ?? []);
       }
-      setFeeReserve(localStorage.getItem(RESERVE_STORE) || "");
-      setSwapHelper(localStorage.getItem(HELPER_STORE) || "");
+      setFeeReserve(recordedReserve || localStorage.getItem(RESERVE_STORE) || "");
+      setSwapHelper(recordedSwap || localStorage.getItem(HELPER_STORE) || "");
       setSafeOwner(localStorage.getItem(SAFE_STORE) || LAUNCH_OWNER);
     } catch {
       /* a bad local value just means the form starts empty */
@@ -714,9 +720,11 @@ function DeployPage() {
   return (
     <Shell>
       <article className="mx-auto max-w-2xl">
-        {recordedExchange ? (
+        {recordedExchange || recordedReserve || recordedSwap ? (
           <p className="rounded-xl border border-[#8B9CFF]/40 bg-[#8B9CFF]/10 px-4 py-3 text-sm font-semibold text-fg">
-            Already deployed: {recordedExchange.slice(0, 6)}…
+            Already deployed: {recordedExchange ? `exchange ${recordedExchange.slice(0, 6)}…` : ""}
+            {recordedReserve ? ` · FeeReserve ${recordedReserve.slice(0, 6)}…` : ""}
+            {recordedSwap ? ` · HypeSwap ${recordedSwap.slice(0, 6)}…` : ""}
           </p>
         ) : null}
         <p className="mt-4 text-xs font-semibold tracking-wide text-[#c5ceff] uppercase">Owner only</p>
@@ -850,7 +858,7 @@ function DeployPage() {
               The field starts as 0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd. An EOA can own the contracts for now. Transfer ownership to a Safe later. The new owner has to accept. Fee, reserve, and FeeReserve payout changes wait 2 days. Renounce is disabled.
             </p>
             <label className="mt-3 block text-sm">
-              <span className="font-semibold text-fg">Safe address (optional)</span>
+              <span className="font-semibold text-fg">Safe address (recommended; owner is currently an EOA)</span>
               <input
                 value={safeOwner}
                 spellCheck={false}
@@ -893,16 +901,16 @@ function DeployPage() {
             {swapOwnerRead ? <p className="mt-1 break-all text-sm text-fg">HypeSwap owner() {swapOwnerRead}</p> : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Action
-                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed}
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || Boolean(recordedReserve)}
                 onClick={() => void deployReserve()}
               >
-                Deploy fee reserve
+                {recordedReserve ? "Fee reserve deployed" : "Deploy fee reserve"}
               </Action>
               <Action
-                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !ownerAllowed}
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !ownerAllowed || Boolean(recordedSwap)}
                 onClick={() => void deployHelper()}
               >
-                Deploy HypeSwap
+                {recordedSwap ? "HypeSwap deployed" : "Deploy HypeSwap"}
               </Action>
             </div>
           </Step>
@@ -953,7 +961,7 @@ function DeployPage() {
             <Field label="Minimum move, bps" hint="default 10. Smaller moves refund" value={roundMinMove} onChange={setRoundMinMove} />
           </div>
           <label className="mt-3 block text-sm">
-            <span className="font-semibold text-fg">Safe address (optional)</span>
+            <span className="font-semibold text-fg">Safe address (recommended; owner is currently an EOA)</span>
             <input
               value={safeOwner}
               spellCheck={false}

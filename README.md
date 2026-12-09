@@ -30,7 +30,7 @@
 
 Polysium lists fully collateralized outcome markets on [Elysium](https://elysium.kinetiq.xyz) mainnet, chain id **99901**. Elysium is a Kinetiq L2. It settles to HyperEVM, and gas is HYPE.
 
-The payoff follows the Hyperliquid HIP-4 outcome-market model: a winning share redeems 1 quote token, and a losing share redeems 0. HyperCore's matcher is not available on this EVM, so price comes from a constant-product pool over complete sets. Polysium is independent of Hyperliquid and of Kinetiq.
+A winning share redeems 1 quote token, and a losing share redeems 0. HIP-4 mirroring coming. HyperCore's matcher is not available on this EVM, so price comes from a constant-product pool over complete sets. Polysium is independent of Hyperliquid and of Kinetiq.
 
 This launch is the exchange. Positions are fully collateralized in USDC locked on the contract. There is no leverage and no liquidation. Trading fee on this deployment is 0 (`MAX_FEE_BPS = 0`), and the contract has no fee setter.
 
@@ -75,7 +75,9 @@ Solidity 0.8.26, Foundry, optimizer on, `via_ir`. The quote token must report `d
 | --- | --- | --- |
 | `PolysiumExchange` | [`0x0888f39239835bc91ec82a70f74dd6dff9a073fe`](https://elysium.kinetiq.xyz/explorer/address/0x0888f39239835bc91ec82a70f74dd6dff9a073fe) | AMM, collateral, and settlement. Source verified on the explorer. |
 | USDC | [`0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`](https://elysium.kinetiq.xyz/explorer/address/0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65) | Quote token. 6 decimals. |
-| Owner, resolver, fee recipient | [`0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd`](https://elysium.kinetiq.xyz/explorer/address/0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd) | Same address in `deployments/99901.json`. Two-step `transferOwnership` / `acceptOwnership`. |
+| `FeeReserve` | [`0xbcff4d9be972a92fa500a2aebab0abad616d2fe8`](https://elysium.kinetiq.xyz/explorer/address/0xbcff4d9be972a92fa500a2aebab0abad616d2fe8) | Holds the HypeSwap fee. |
+| `HypeSwap` | [`0x0c0062b62cf2a7789c76f5a8f70788a80476fb94`](https://elysium.kinetiq.xyz/explorer/address/0x0c0062b62cf2a7789c76f5a8f70788a80476fb94) | In-app HYPE to USDC swap. |
+| Owner, resolver, fee recipient | [`0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd`](https://elysium.kinetiq.xyz/explorer/address/0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd) | Same address in `deployments/99901.json`. Currently an EOA. A Safe is recommended and has to accept ownership. |
 
 `QuoteToken` (`pUSD`) is the testnet faucet token. Mainnet does not use it. `MulDiv` is the 512-bit multiply-divide used for prices and payouts.
 
@@ -178,7 +180,7 @@ Details: `docs/DEPLOY-MAINNET.md` and `docs/DEPLOY.md`. No key, seed phrase, or 
 
 ## Security
 
-[PR #1](https://github.com/0xUIDVenom/Polysium/pull/1) passed an internal security review; fixes N-06 to N-09 are listed below. There was no external audit. The changes are in `contracts/src/PolysiumExchange.sol` and covered by `contracts/test/AuditPoC.t.sol` and `contracts/test/ReviewPoC.t.sol`.
+[PR #1](https://github.com/0xUIDVenom/Polysium/pull/1) passed an internal security review; fixes N-06 to N-09 are listed below. There was no external review beyond that. The changes are in `contracts/src/PolysiumExchange.sol` and covered by the Foundry review tests.
 
 Fixes from that internal security review:
 
@@ -205,10 +207,8 @@ Other risks:
 
 ## Roadmap
 
-These are not live, and none of them pay a yield.
-
-- **Five-minute rounds.** Up/Down windows are in `deployments/markets-99901.json` with `updown: true`. Creating them requires `INCLUDE_UPDOWN=true` on a later deploy, after their own internal security review.
-- **In-app swap.** Buy quote token inside the app. Not in this deployment.
+- **Five-minute rounds.** Up/Down windows are in `deployments/markets-99901.json` with `updown: true`. Creating them requires `INCLUDE_UPDOWN=true` on a later deploy, after their own internal security review. They are not on mainnet.
+- **In-app swap.** HypeSwap and its fee reserve are deployed. A trader can swap HYPE to USDC, then buy from their own wallet.
 - **Vault.** Only after that contract passes an internal security review. The exchange does not route trades through one today.
 - **Parlays.** The Combos page is a coming-soon placeholder. A parlay would pay only if every leg is correct. It does not trade.
 

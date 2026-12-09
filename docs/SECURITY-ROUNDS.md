@@ -1,6 +1,6 @@
-# Security notes for the auditor
+# Security notes
 
-These contracts are not audited. The owner deploys them from `/admin/deploy` and signs every transaction. Nothing in this branch is deployed.
+These contracts have had an internal security review. The owner deploys them from `/admin/deploy` and signs every transaction. The rounds contract is not on mainnet yet.
 
 ## No usable oracle on chain 99901
 

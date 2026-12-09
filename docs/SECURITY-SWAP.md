@@ -1,6 +1,6 @@
 # HypeSwap
 
-HypeSwap turns native HYPE into USDC and stops there. The trader then buys the outcome from their own wallet. Nothing in this change is deployed. The owner deploys `FeeReserve` and `HypeSwap` from `/admin/deploy` and signs both. No private key is read or stored. The owner address passed to both constructors is intended to be Cash's Safe.
+HypeSwap turns native HYPE into USDC and stops there. The trader then buys the outcome from their own wallet. `FeeReserve` and `HypeSwap` are deployed on Elysium mainnet. No private key is read or stored. The owner is currently an EOA. A Safe is recommended, and that Safe has to accept ownership.
 
 ## Route
 
@@ -34,7 +34,7 @@ A Foundry fork quotes the live quoter, swaps through the live router, and then t
 ## SECURITY
 
 - **M-01, wallet cap.** HypeSwap does not call the exchange. Each buy is `msg.sender` on the exchange, so the live $10 `walletCap` applies per trader. The cap is not raised. A test swaps for two traders and has each buy 2 USDC under a 3 USDC cap. HypeSwap's `walletCost` stays 0.
-- **L-01, fee changes.** `MAX_FEE_BPS` is immutable and is 100. `proposeFeeBps` / `applyFeeBps` and `proposeFeeReserve` / `applyFeeReserve` are the only ways to change the fee or the reserve. `apply` reverts until `CHANGE_DELAY` (2 days) has passed. The owner can cancel a proposal. Ownership is OpenZeppelin `Ownable2Step`: `transferOwnership` only sets a pending owner, and that account must call `acceptOwnership`. `renounceOwnership` reverts on `HypeSwap` and on `FeeReserve`. The constructor's `initialOwner` is intended to be Cash's Safe, so the Safe is the owner from the first block.
+- **L-01, fee changes.** `MAX_FEE_BPS` is immutable and is 100. `proposeFeeBps` / `applyFeeBps` and `proposeFeeReserve` / `applyFeeReserve` are the only ways to change the fee or the reserve. `apply` reverts until `CHANGE_DELAY` (2 days) has passed. The owner can cancel a proposal. Ownership is OpenZeppelin `Ownable2Step`: `transferOwnership` only sets a pending owner, and that account must call `acceptOwnership`. `renounceOwnership` reverts on `HypeSwap` and on `FeeReserve`. The constructor's `initialOwner` is the deploying account. A Safe is recommended and has to accept ownership.
 - **R-L1, fee payout.** `proposeForward` / `applyForward` are the only way out of `FeeReserve`. Apply waits the same 2 days. The recipient must have code at propose time and again at apply time, so an empty address is rejected. That check is not a ban on personal wallets: the recipient can be a contract wallet, or a contract that pays someone later.
 - **R-L2, renounce.** Both contracts override `renounceOwnership` and revert. A test calls it on each and checks that `owner()` is unchanged.
 - **L-02, HYPE slippage.** The swap buffer defaults to 0.5%. The trader can change it. Above 2% the panel warns. The share buy keeps its own slippage control.

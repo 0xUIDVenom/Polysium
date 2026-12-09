@@ -19,7 +19,8 @@ export type RoundsView = {
   priceToBeat: number | null;
   current: number | null;
   series: number[] | null;
-  countdown: number;
+  comingSoon: boolean;
+  countdown: number | null;
   rangeLabel: string;
   betClosesLabel: string;
   betRangeLabel: string;
@@ -56,8 +57,8 @@ export function RoundsBoard(props: RoundsView) {
   const claimPill = selected?.kind === "past" ? selected : props.pills.find((pill) => pill.kind === "past");
   const bettingThis = selected?.kind === "next" && props.canBet;
   const delta = props.priceToBeat != null && props.current != null ? props.current - props.priceToBeat : null;
-  const mm = String(Math.floor(props.countdown / 60)).padStart(2, "0");
-  const ss = String(props.countdown % 60).padStart(2, "0");
+  const mm = props.countdown == null ? "--" : String(Math.floor(props.countdown / 60)).padStart(2, "0");
+  const ss = props.countdown == null ? "--" : String(props.countdown % 60).padStart(2, "0");
   const upCents = cents(props.upPool, props.downPool);
   const downCents = cents(props.downPool, props.upPool);
 
@@ -114,12 +115,16 @@ export function RoundsBoard(props: RoundsView) {
             </div>
           </div>
           <div className="text-right" aria-live="polite">
-            <p className="text-3xl font-semibold tabular-nums tracking-tight text-down">
-              {mm}
-              <span className="mx-1 text-lg text-muted">:</span>
-              {ss}
-            </p>
-            <p className="text-[10px] font-semibold tracking-widest text-muted">MIN · SEC</p>
+            {props.comingSoon || props.countdown == null ? (
+              <p className="text-lg font-semibold">{props.comingSoon ? "Coming soon" : "—"}</p>
+            ) : (
+              <p className="text-3xl font-semibold tabular-nums tracking-tight text-down">
+                {mm}
+                <span className="mx-1 text-lg text-muted">:</span>
+                {ss}
+              </p>
+            )}
+            {props.comingSoon || props.countdown == null ? null : <p className="text-[10px] font-semibold tracking-widest text-muted">MIN · SEC</p>}
           </div>
         </div>
         <div className="mt-4">
@@ -141,7 +146,7 @@ export function RoundsBoard(props: RoundsView) {
             <p className="text-sm font-semibold">HYPE Up or Down · 5m</p>
           </div>
           <p className="mt-3 rounded-lg bg-bg px-3 py-2 text-sm font-semibold">
-            Betting on the round that locks at {props.betLockLabel} UTC.
+            {props.comingSoon ? "Coming soon. No round is onchain yet." : `Betting on the round that locks at ${props.betLockLabel} UTC.`}
           </p>
           <div className="mt-3 flex gap-4 border-b border-line text-sm font-semibold">
             <button type="button" className={`pb-2 ${tab === "buy" ? "border-b-2 border-fg" : "text-muted"}`} onClick={() => setTab("buy")}>
@@ -158,22 +163,26 @@ export function RoundsBoard(props: RoundsView) {
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  disabled={props.comingSoon || !props.canBet}
                   onClick={() => setSide("up")}
-                  className={`h-12 rounded-xl text-sm font-semibold ${side === "up" ? "bg-yes text-yes-fg" : "border border-line text-up"}`}
+                  className={`h-12 rounded-xl text-sm font-semibold disabled:opacity-40 ${side === "up" ? "bg-yes text-yes-fg" : "border border-line text-up"}`}
                 >
-                  Up {upCents}¢
+                  Up {props.comingSoon ? "—" : `${upCents}¢`}
                 </button>
                 <button
                   type="button"
+                  disabled={props.comingSoon || !props.canBet}
                   onClick={() => setSide("down")}
-                  className={`h-12 rounded-xl text-sm font-semibold ${side === "down" ? "bg-no text-no-fg" : "border border-line text-down"}`}
+                  className={`h-12 rounded-xl text-sm font-semibold disabled:opacity-40 ${side === "down" ? "bg-no text-no-fg" : "border border-line text-down"}`}
                 >
-                  Down {downCents}¢
+                  Down {props.comingSoon ? "—" : `${downCents}¢`}
                 </button>
               </div>
-              <p className="mt-3 text-xs text-muted">
-                Payout estimate from the pools ({moneyPlain(props.upPool)} Up, {moneyPlain(props.downPool)} Down). The {props.feeBps / 100}% reserve fee comes out at settlement. A one-sided round refunds.
-              </p>
+              {props.comingSoon ? null : (
+                <p className="mt-3 text-xs text-muted">
+                  Payout estimate from the pools ({moneyPlain(props.upPool)} Up, {moneyPlain(props.downPool)} Down). The {props.feeBps / 100}% reserve fee comes out at settlement. A one-sided round refunds.
+                </p>
+              )}
               <p className="mt-3 text-sm font-semibold">One-tap buy</p>
               <div className="mt-2 grid grid-cols-3 gap-2">
                 {TAPS.map((tap) => {
@@ -196,7 +205,9 @@ export function RoundsBoard(props: RoundsView) {
             </>
           )}
           <p className={`mt-3 text-sm ${bettingThis ? "text-fg" : "text-down"}`}>
-            {bettingThis
+            {props.comingSoon
+              ? "Coming soon. Buttons stay off until a round asset is onchain."
+              : bettingThis
               ? `You are betting the next round, ${props.betRangeLabel}. Betting closes at ${props.betClosesLabel}.`
               : selected?.kind === "live"
                 ? "This round is already live. You cannot bet it. The highlighted next pill is the one that takes bets."
@@ -224,7 +235,7 @@ export function RoundsBoard(props: RoundsView) {
 
         <section className="rounded-2xl border border-line bg-surface p-3">
           <p className="px-1 text-xs font-semibold tracking-wide text-muted">5 MIN</p>
-          <MarketRow symbol="HYPE" active price={props.current} />
+          <MarketRow symbol="HYPE" active={!props.comingSoon} price={props.comingSoon ? null : props.current} />
           <MarketRow symbol="KNTQ" />
         </section>
       </aside>
@@ -278,12 +289,14 @@ export function RoundsBoard(props: RoundsView) {
       <section className="lg:col-start-1">
         <h2 className="text-lg font-semibold">Rules</h2>
         <p className="mt-3 text-sm leading-relaxed text-muted">
-          Up wins if the end average is above the start average by at least {props.minMoveBps} bps. The start average is the 5-minute TWAP over [L, L+5m]. The end average is the 5-minute TWAP over [L+5m, L+10m]. Both numbers come from the Aerodrome and Ramses HYPE/USDC pools, liquidity-weighted, and both pools must agree on the direction. Otherwise the round refunds, including a tie. Settled rounds pay a {props.feeBps / 100}% fee to the reserve. Refunds pay no fee.
+          {props.comingSoon
+            ? "Coming soon. No round asset is onchain, so there is no open window, no price, and no bet."
+            : `Up wins if the end average is above the start average by at least ${props.minMoveBps} bps. The start average is the 5-minute TWAP over [L, L+5m]. The end average is the 5-minute TWAP over [L+5m, L+10m]. Both numbers come from the Aerodrome and Ramses HYPE/USDC pools, liquidity-weighted, and both pools must agree on the direction. Otherwise the round refunds, including a tie. Settled rounds pay a ${props.feeBps / 100}% fee to the reserve. Refunds pay no fee.`}
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <RuleCard title="Source pools" body={`Ramses ${short(RAMSES_HYPE_USDC)} · Aerodrome ${short(AERO_HYPE_USDC)}`} />
-          <RuleCard title="Resolver" body="Permissionless settle" />
-          <RuleCard title="Caps" body={`${money(props.walletCap)} per wallet · ${money(props.roundCap)} per round`} />
+          <RuleCard title="Resolver" body={props.comingSoon ? "Not live yet" : "Permissionless settle"} />
+          <RuleCard title="Caps" body={props.comingSoon ? "Set when the asset is added" : `${money(props.walletCap)} per wallet · ${money(props.roundCap)} per round`} />
         </div>
       </section>
     </div>
@@ -344,9 +357,11 @@ function short(address: string) {
 }
 
 export function useNow() {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
+    const tick = () => setNow(Math.floor(Date.now() / 1000));
+    tick();
+    const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, []);
   return now;
