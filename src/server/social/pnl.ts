@@ -27,12 +27,24 @@ export type MarketBook = {
   status: "open" | "settled" | "void";
 };
 
+export type TransferEvent = {
+  marketId: string;
+  outcome: number;
+  from: string;
+  to: string;
+  shares: bigint;
+  block: number;
+  logIndex: number;
+};
+
 export type PositionView = {
   outcome: number;
   label: string;
   shares: bigint;
   cost: bigint;
   value: bigint;
+  /** True when some of these shares arrived by transfer and have no cost basis. */
+  transferred: boolean;
 };
 
 export type TraderMarket = {
@@ -42,6 +54,8 @@ export type TraderMarket = {
   unrealized: bigint;
   pnl: bigint;
   closed: boolean;
+  /** Received outcome tokens. Excluded from win rate so a transfer cannot mint a win. */
+  received: boolean;
 };
 
 export type TraderBook = {
@@ -96,13 +110,15 @@ function mulPrice(shares: bigint, priceWad: bigint): bigint {
   return (shares * priceWad) / WAD;
 }
 
-type Slot = { shares: bigint; cost: bigint };
-type State = { slots: Map<number, Slot>; realized: bigint; touched: boolean };
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+type Slot = { shares: bigint; cost: bigint; transferred: bigint };
+type State = { slots: Map<number, Slot>; realized: bigint; touched: boolean; received: boolean };
 
 function slotOf(state: State, outcome: number): Slot {
   let slot = state.slots.get(outcome);
   if (!slot) {
-    slot = { shares: 0n, cost: 0n };
+    slot = { shares: 0n, cost: 0n, transferred: 0n };
     state.slots.set(outcome, slot);
   }
   return slot;
@@ -113,9 +129,23 @@ function slotOf(state: State, outcome: number): Slot {
  * Buys add cost, sells release average cost, redeems settle the remaining cost
  * against the net payout. Open shares are marked at the given spot price.
  */
+function moveOut(slot: Slot, amount: bigint) {
+  let left = amount;
+  const gifted = left > slot.transferred ? slot.transferred : left;
+  slot.transferred -= gifted;
+  slot.shares -= gifted;
+  left -= gifted;
+  if (left <= 0n || slot.shares <= 0n) return;
+  const sold = left > slot.shares ? slot.shares : left;
+  const removed = slot.shares === 0n ? 0n : (slot.cost * sold) / slot.shares;
+  slot.cost -= removed;
+  slot.shares -= sold;
+}
+
 export function buildBooks(input: {
   trades: TradeEvent[];
   redeems: RedeemEvent[];
+  transfers?: TransferEvent[];
   markets: MarketBook[];
 }): Map<string, TraderBook> {
   const marks = new Map(input.markets.map((market) => [market.marketId, market]));
@@ -123,9 +153,10 @@ export function buildBooks(input: {
   const events: Array<{
     block: number;
     logIndex: number;
-    kind: "trade" | "redeem";
+    kind: "trade" | "redeem" | "transfer";
     trade?: TradeEvent;
     redeem?: RedeemEvent;
+    transfer?: TransferEvent;
   }> = [
     ...input.trades.map((trade) => ({
       block: trade.block,
@@ -139,6 +170,12 @@ export function buildBooks(input: {
       kind: "redeem" as const,
       redeem,
     })),
+    ...(input.transfers ?? []).map((transfer) => ({
+      block: transfer.block,
+      logIndex: transfer.logIndex,
+      kind: "transfer" as const,
+      transfer,
+    })),
   ];
   events.sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
 
@@ -151,7 +188,7 @@ export function buildBooks(input: {
     }
     let state = byMarket.get(marketId);
     if (!state) {
-      state = { slots: new Map(), realized: 0n, touched: false };
+      state = { slots: new Map(), realized: 0n, touched: false, received: false };
       byMarket.set(marketId, state);
     }
     return state;
@@ -167,19 +204,42 @@ export function buildBooks(input: {
         slot.shares += trade.shares;
         slot.cost += trade.collateral;
       } else {
-        const sold = trade.shares > slot.shares ? slot.shares : trade.shares;
-        const removed = slot.shares === 0n ? 0n : (slot.cost * sold) / slot.shares;
-        state.realized += trade.collateral - removed;
+        const priced = slot.shares > slot.transferred ? slot.shares - slot.transferred : 0n;
+        const fromPriced = trade.shares > priced ? priced : trade.shares;
+        const removed = priced === 0n ? 0n : (slot.cost * fromPriced) / priced;
+        state.realized += fromPriced > 0n ? trade.collateral - removed : 0n;
         slot.cost -= removed;
-        slot.shares -= sold;
+        slot.shares -= fromPriced;
+        const gifted = trade.shares - fromPriced;
+        if (gifted > 0n) {
+          const cut = gifted > slot.transferred ? slot.transferred : gifted;
+          slot.transferred -= cut;
+          slot.shares -= cut;
+        }
       }
+    } else if (event.kind === "transfer" && event.transfer) {
+      const transfer = event.transfer;
+      const from = transfer.from.toLowerCase();
+      const to = transfer.to.toLowerCase();
+      if (from === ZERO || to === ZERO || from === to || transfer.shares <= 0n) continue;
+      const sender = stateFor(from, transfer.marketId);
+      sender.touched = true;
+      moveOut(slotOf(sender, transfer.outcome), transfer.shares);
+      const receiver = stateFor(to, transfer.marketId);
+      receiver.touched = true;
+      receiver.received = true;
+      const slot = slotOf(receiver, transfer.outcome);
+      slot.shares += transfer.shares;
+      slot.transferred += transfer.shares;
     } else if (event.redeem) {
       const redeem = event.redeem;
       const state = stateFor(redeem.trader, redeem.marketId);
       state.touched = true;
-      let openCost = 0n;
-      for (const slot of state.slots.values()) openCost += slot.cost;
-      state.realized += redeem.net - openCost;
+      if (!state.received) {
+        let openCost = 0n;
+        for (const slot of state.slots.values()) openCost += slot.cost;
+        state.realized += redeem.net - openCost;
+      }
       state.slots.clear();
     }
   }
@@ -196,7 +256,8 @@ export function buildBooks(input: {
       for (const [outcome, slot] of [...state.slots.entries()].sort((a, b) => a[0] - b[0])) {
         if (slot.shares === 0n && slot.cost === 0n) continue;
         const price = mark?.pricesWad[outcome] ?? 0n;
-        const value = mulPrice(slot.shares, price);
+        const priced = slot.shares > slot.transferred ? slot.shares - slot.transferred : 0n;
+        const value = mulPrice(priced, price);
         unrealized += value - slot.cost;
         openShares += slot.shares;
         positions.push({
@@ -205,6 +266,7 @@ export function buildBooks(input: {
           shares: slot.shares,
           cost: slot.cost,
           value,
+          transferred: slot.transferred > 0n,
         });
       }
       const closed = mark ? mark.status !== "open" || openShares === 0n : openShares === 0n;
@@ -215,6 +277,7 @@ export function buildBooks(input: {
         unrealized,
         pnl: state.realized + unrealized,
         closed,
+        received: state.received,
       });
     }
     let allTime = 0n;
@@ -222,7 +285,7 @@ export function buildBooks(input: {
     let losses = 0;
     for (const market of markets) {
       allTime += market.pnl;
-      if (!market.closed) continue;
+      if (!market.closed || market.received) continue;
       if (market.pnl > 0n) wins += 1;
       else if (market.pnl < 0n) losses += 1;
     }

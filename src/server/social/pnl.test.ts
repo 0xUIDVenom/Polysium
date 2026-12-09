@@ -150,4 +150,29 @@ describe("pnl", () => {
     assert.equal(formatSignedUsd(book?.allTime ?? 0n), "+$4.00");
     assert.equal(formatShares(12_400_000n), "12.4");
   });
+
+  it("does not treat transferred tokens as a win or as profit", () => {
+    const books = buildBooks({
+      trades: [],
+      redeems: [],
+      transfers: [
+        {
+          marketId: "0",
+          outcome: 0,
+          from: "0xaaa",
+          to: "0xabc",
+          shares: 20n * USDC,
+          block: 2,
+          logIndex: 1,
+        },
+      ],
+      markets: [{ ...open, status: "settled", pricesWad: [WAD, 0n] }],
+    });
+    const book = books.get("0xabc");
+    assert.equal(book?.allTime, 0n);
+    assert.equal(book?.wins, 0);
+    assert.equal(book?.winRate, null);
+    assert.equal(book?.markets[0]?.received, true);
+    assert.equal(primaryPosition(book?.markets[0])?.transferred, true);
+  });
 });

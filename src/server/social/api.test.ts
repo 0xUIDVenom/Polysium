@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { ChainSource } from "./chain.ts";
+import { logRanges } from "./chain.ts";
 import { createSocialApp, resolveSocialMode } from "./http.ts";
 import { resolveMarketKey } from "./markets.ts";
 import { createMemoryRepo } from "./repo.ts";
 import type { TradeEvent } from "./pnl.ts";
+import { sanitizeText } from "./text.ts";
 
 const CSRF = { "content-type": "application/json", "x-polysium-csrf": "1" };
 const WAD = 10n ** 18n;
@@ -446,5 +448,99 @@ describe("social API", () => {
       );
     }
     assert.equal((await flood("203.0.113.10")).status, 200);
+  });
+
+  it("strips obfuscated links and keeps bare addresses as text", () => {
+    assert.equal(sanitizeText("see example[.]com/phish", 200).text, "see [link removed]");
+    assert.equal(sanitizeText("go bit.ly/abc now", 200).text, "go [link removed] now");
+    assert.equal(
+      sanitizeText("see ex\u200bample.com please", 200).text,
+      "see [link removed] please",
+    );
+    assert.equal(sanitizeText("hxxp://evil.com", 200).error, "Write something besides a link.");
+    const address = `0x${"ab".repeat(20)}`;
+    assert.equal(
+      sanitizeText(`wallet ${address} holds 12.4`, 200).text,
+      `wallet ${address} holds 12.4`,
+    );
+  });
+
+  it("rejects a call whose onchain id is not that market", async () => {
+    const author = privateKeyToAccount(generatePrivateKey());
+    const seen: number[] = [];
+    const app = createSocialApp({
+      repo: createMemoryRepo(),
+      chain: {
+        async snapshot(onchainId) {
+          seen.push(onchainId);
+          return { blockNumber: 20n, prices: [0.4, 0.6], names: ["Yes", "No"], status: "open" };
+        },
+        async book() {
+          return { blockNumber: 20n, trades: [], redeems: [], markets: [] };
+        },
+      },
+    });
+    const cookie = await signIn(app, author.address, author);
+    const mismatch = await app.handle(
+      call("/api/social/calls", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: {
+          marketKey: "hype-ge-60-dec22",
+          onchainId: 1,
+          outcome: 0,
+          side: "yes",
+          thesis: "Wrong book",
+        },
+      }),
+    );
+    assert.equal(mismatch.status, 400);
+    assert.deepEqual(seen, []);
+    const posted = await app.handle(
+      call("/api/social/calls", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: {
+          marketKey: "hype-ge-60-dec22",
+          onchainId: 0,
+          outcome: 0,
+          side: "yes",
+          thesis: "Right book",
+        },
+      }),
+    );
+    assert.equal(posted.status, 201);
+    assert.deepEqual(seen, [0]);
+  });
+
+  it("drops expired nonces on the next write and bounds log scans", async () => {
+    const repo = createMemoryRepo();
+    await repo.putNonce({
+      nonce: "a".repeat(32),
+      address: "0xabc",
+      message: "old",
+      expiresAt: 1_000,
+    });
+    await repo.putNonce({
+      nonce: "b".repeat(32),
+      address: "0xabc",
+      message: "new",
+      expiresAt: 50_000,
+    });
+    assert.equal(await repo.takeNonce("a".repeat(32)), null);
+    assert.equal((await repo.takeNonce("b".repeat(32)))?.message, "new");
+    const ranges = logRanges(100_000n, 0n, 20_000n, 50_000n);
+    assert.ok(ranges.every((range) => range.to - range.from < 20_000n));
+    assert.ok(ranges[0].from >= 50_000n);
+    const app = createSocialApp({
+      repo: createMemoryRepo(),
+      chain: chainFor("0x" + "22".repeat(20)),
+    });
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal((await app.handle(call("/api/social/chain?onchainId=0"))).status, 200);
+    }
+    assert.equal((await app.handle(call("/api/social/chain?onchainId=0"))).status, 429);
   });
 });

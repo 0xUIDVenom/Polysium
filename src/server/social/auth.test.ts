@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { NONCE_MS, buildSignInMessage, parseSignInMessage, sessionCookie } from "./auth.ts";
+import {
+  NONCE_MS,
+  buildSignInMessage,
+  parseSignInMessage,
+  sessionCookie,
+  signInBindingError,
+} from "./auth.ts";
 import type { ChainSource } from "./chain.ts";
 import { createSocialApp } from "./http.ts";
 import { createMemoryRepo } from "./repo.ts";
@@ -38,11 +44,14 @@ describe("wallet session", () => {
       uri: "https://polysium.xyz",
       nonce: "a".repeat(32),
       issuedAt: "2026-12-09T00:00:00.000Z",
+      expirationTime: "2026-12-09T00:10:00.000Z",
     });
     const parsed = parseSignInMessage(message);
     assert.equal(parsed?.chainId, 99901);
     assert.equal(parsed?.nonce, "a".repeat(32));
     assert.equal(parsed?.domain, "polysium.xyz");
+    assert.match(message, /polysium\.xyz wants you to sign in/);
+    assert.match(message, /Expiration Time:/);
   });
 
   it("sets an httpOnly session cookie and rejects a replayed nonce", async () => {
@@ -223,6 +232,27 @@ describe("wallet session", () => {
       }),
     );
     assert.equal(again.status, 401);
+  });
+
+  it("rejects a sign-in message bound to a different host", () => {
+    const message = buildSignInMessage({
+      domain: "evil.example",
+      address: "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd",
+      uri: "https://evil.example",
+      nonce: "b".repeat(32),
+      issuedAt: "2026-12-09T00:00:00.000Z",
+      expirationTime: "2026-12-09T00:10:00.000Z",
+    });
+    const parsed = parseSignInMessage(message);
+    assert.ok(parsed);
+    assert.equal(
+      signInBindingError(parsed, "localhost:8080", Date.parse("2026-12-09T00:01:00.000Z")),
+      "Sign-in was issued for a different site.",
+    );
+    assert.equal(
+      signInBindingError(parsed, "evil.example", Date.parse("2026-12-09T00:01:00.000Z")),
+      null,
+    );
   });
 
   it("keeps the session cookie httpOnly even when the flag helper is called directly", () => {

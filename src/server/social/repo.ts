@@ -20,6 +20,7 @@ export function createMemoryRepo(): SocialRepo {
 
   return {
     async putNonce(row) {
+      pruneMemory(nonces, actions, row.expiresAt);
       nonces.set(row.nonce, row);
     },
     async takeNonce(nonce) {
@@ -85,6 +86,7 @@ export function createMemoryRepo(): SocialRepo {
         .sort((a, b) => b.createdAt - a.createdAt);
     },
     async tryConsume(action, subject, rules, at) {
+      pruneMemory(nonces, actions, at);
       const key = subject.toLowerCase();
       for (const rule of rules) {
         const count = actions.filter(
@@ -100,6 +102,27 @@ export function createMemoryRepo(): SocialRepo {
       return true;
     },
   };
+}
+
+function pruneMemory(
+  nonces: Map<string, NonceRow>,
+  actions: Array<{ action: string; address: string; at: number }>,
+  at: number,
+) {
+  let dropped = 0;
+  for (const [nonce, row] of nonces) {
+    if (row.expiresAt > at) continue;
+    nonces.delete(nonce);
+    dropped += 1;
+    if (dropped >= 100) break;
+  }
+  const cutoff = at - 48 * 60 * 60 * 1000;
+  let removed = 0;
+  for (let i = actions.length - 1; i >= 0 && removed < 200; i -= 1) {
+    if (actions[i].at >= cutoff) continue;
+    actions.splice(i, 1);
+    removed += 1;
+  }
 }
 
 function withLikes(row: CommentRow, likes: Map<string, Set<string>>): CommentRow {

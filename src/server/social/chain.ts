@@ -1,6 +1,27 @@
 import { createPublicClient, decodeEventLog, formatUnits, http, type Address } from "viem";
 import { elysium } from "./elysium.ts";
-import type { MarketBook, RedeemEvent, TradeEvent } from "./pnl.ts";
+import type { MarketBook, RedeemEvent, TradeEvent, TransferEvent } from "./pnl.ts";
+
+export const MAX_LOG_SPAN = 20_000n;
+export const MAX_LOOKBACK = 200_000n;
+
+/** Inclusive ranges, each at most `span` blocks, and never older than `lookback`. */
+export function logRanges(
+  latest: bigint,
+  deploy: bigint,
+  span = MAX_LOG_SPAN,
+  lookback = MAX_LOOKBACK,
+): Array<{ from: bigint; to: bigint }> {
+  let from = latest > lookback ? latest - lookback : 0n;
+  if (from < deploy) from = deploy;
+  if (from > latest) return [];
+  const ranges: Array<{ from: bigint; to: bigint }> = [];
+  for (let start = from; start <= latest && ranges.length < 12; start += span) {
+    const end = start + span - 1n > latest ? latest : start + span - 1n;
+    ranges.push({ from: start, to: end });
+  }
+  return ranges;
+}
 
 export const DEFAULT_EXCHANGE = "0x0888f39239835bc91ec82a70f74dd6dff9a073fe" as Address;
 export const DEFAULT_DEPLOY_BLOCK = 20_517_842n;
@@ -83,7 +104,52 @@ const exchangeAbi = [
       { name: "net", type: "uint256", indexed: false },
     ],
   },
+  {
+    type: "event",
+    name: "TransferSingle",
+    inputs: [
+      { name: "operator", type: "address", indexed: true },
+      { name: "from", type: "address", indexed: true },
+      { name: "to", type: "address", indexed: true },
+      { name: "id", type: "uint256", indexed: false },
+      { name: "amount", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "TransferBatch",
+    inputs: [
+      { name: "operator", type: "address", indexed: true },
+      { name: "from", type: "address", indexed: true },
+      { name: "to", type: "address", indexed: true },
+      { name: "ids", type: "uint256[]", indexed: false },
+      { name: "amounts", type: "uint256[]", indexed: false },
+    ],
+  },
 ] as const;
+
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+function pushTransfer(
+  transfers: TransferEvent[],
+  from: string,
+  to: string,
+  id: bigint,
+  amount: bigint,
+  block: number,
+  logIndex: number,
+) {
+  if (from === ZERO || to === ZERO || amount <= 0n) return;
+  transfers.push({
+    marketId: (id >> 8n).toString(),
+    outcome: Number(id & 0xffn),
+    from,
+    to,
+    shares: amount,
+    block,
+    logIndex,
+  });
+}
 
 export type ChainSnapshot = {
   blockNumber: bigint;
@@ -96,6 +162,7 @@ export type ChainBook = {
   blockNumber: bigint;
   trades: TradeEvent[];
   redeems: RedeemEvent[];
+  transfers?: TransferEvent[];
   markets: MarketBook[];
 };
 
@@ -186,6 +253,7 @@ export function createRpcChain(options?: {
     transport: http(rpcUrl, { timeout: 12_000 }),
   });
   const cacheKey = `${exchange}:${deployBlock}:${rpcUrl}`;
+  const snapshots = new Map<number, { at: number; snap: ChainSnapshot }>();
 
   async function readMarket(id: number, blockNumber: bigint) {
     const [summaryRaw, board] = await Promise.all([
@@ -225,21 +293,29 @@ export function createRpcChain(options?: {
 
   return {
     async snapshot(onchainId) {
+      const hit = snapshots.get(onchainId);
+      if (hit && now() - hit.at < ttl) return hit.snap;
       const blockNumber = await client.getBlockNumber();
       const row = await readMarket(onchainId, blockNumber);
+      snapshots.set(onchainId, { at: now(), snap: row.snapshot });
       return row.snapshot;
     },
     async book() {
       const hit = globalCache.__polysiumChainBook;
       if (hit && hit.key === cacheKey && now() - hit.at < ttl) return hit.book;
       const blockNumber = await client.getBlockNumber();
-      const logs = await client.getLogs({
-        address: exchange,
-        fromBlock: deployBlock,
-        toBlock: blockNumber,
-      });
+      const logs = [];
+      for (const range of logRanges(blockNumber, deployBlock)) {
+        const chunk = await client.getLogs({
+          address: exchange,
+          fromBlock: range.from,
+          toBlock: range.to,
+        });
+        logs.push(...chunk);
+      }
       const trades: TradeEvent[] = [];
       const redeems: RedeemEvent[] = [];
+      const transfers: TransferEvent[] = [];
       for (const log of logs) {
         try {
           const decoded = decodeEventLog({ abi: exchangeAbi, data: log.data, topics: log.topics });
@@ -264,6 +340,30 @@ export function createRpcChain(options?: {
               block: Number(log.blockNumber ?? 0n),
               logIndex: Number(log.logIndex ?? 0),
             });
+          } else if (decoded.eventName === "TransferSingle") {
+            pushTransfer(
+              transfers,
+              (decoded.args.from ?? ZERO).toLowerCase(),
+              (decoded.args.to ?? ZERO).toLowerCase(),
+              BigInt(decoded.args.id ?? 0n),
+              BigInt(decoded.args.amount ?? 0n),
+              Number(log.blockNumber ?? 0n),
+              Number(log.logIndex ?? 0),
+            );
+          } else if (decoded.eventName === "TransferBatch") {
+            const ids = decoded.args.ids ?? [];
+            const amounts = decoded.args.amounts ?? [];
+            for (let i = 0; i < ids.length; i += 1) {
+              pushTransfer(
+                transfers,
+                (decoded.args.from ?? ZERO).toLowerCase(),
+                (decoded.args.to ?? ZERO).toLowerCase(),
+                BigInt(ids[i] ?? 0n),
+                BigInt(amounts[i] ?? 0n),
+                Number(log.blockNumber ?? 0n),
+                Number(log.logIndex ?? 0),
+              );
+            }
           }
         } catch {
           // Unknown log. The exchange also emits transfers and market creation.
@@ -281,7 +381,7 @@ export function createRpcChain(options?: {
         const row = await readMarket(id, blockNumber);
         markets.push(row.market);
       }
-      const book: ChainBook = { blockNumber, trades, redeems, markets };
+      const book: ChainBook = { blockNumber, trades, redeems, transfers, markets };
       globalCache.__polysiumChainBook = { at: now(), key: cacheKey, book };
       return book;
     },

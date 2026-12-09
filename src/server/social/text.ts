@@ -11,8 +11,10 @@ const PROFANITY = [
   "retard",
 ];
 
-const LINK =
-  /\b(?:(?:https?:\/\/|www\.)[^\s]+|[a-z0-9-]+\.(?:com|net|org|xyz|io|gg|finance|app|cash|link|me|co|info|biz)(?:\/[^\s]*)?)/gi;
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+const DOT_TRICK = /\[\s*\.\s*\]|\(\s*\.\s*\)|\{\s*\.\s*\}|\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+/gi;
+const DOMAIN =
+  /(?:https?:\/\/|www\.)\S+|\b(?!\d+(?:\.\d+)+\b)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*\.[a-z]{2,24}(?:\/\S*)?/gi;
 
 export function hasProfanity(text: string): boolean {
   const lowered = text.toLowerCase();
@@ -29,15 +31,23 @@ function stripControls(input: string): string {
   return out;
 }
 
+function neutralizeLinks(input: string): string {
+  const text = input
+    .replace(INVISIBLE, "")
+    .replace(/hxxps/gi, "https")
+    .replace(/hxxp/gi, "http")
+    .replace(DOT_TRICK, ".");
+  return text.replace(DOMAIN, "[link removed]");
+}
+
 export function sanitizeText(input: string, max: number): { text: string; error?: string } {
   let text = stripControls(String(input ?? ""));
   text = text.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, " ");
   text = text.replace(/<[^>]*>/g, " ");
   text = text.replace(/[<>]/g, "");
-  text = text.replace(/\s+/g, " ").trim();
+  text = neutralizeLinks(text).replace(/\s+/g, " ").trim();
   if (!text) return { text: "", error: "Write something." };
   if (text.length > max) return { text: "", error: "That is too long." };
-  text = text.replace(LINK, "[link removed]").replace(/\s+/g, " ").trim();
   if (!text || text === "[link removed]")
     return { text: "", error: "Write something besides a link." };
   if (hasProfanity(text)) return { text: "", error: "That wording can't be posted." };

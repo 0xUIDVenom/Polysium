@@ -66,6 +66,12 @@ export function createPostgresRepo(connectionString: string): SocialRepo {
   return {
     async putNonce(row) {
       await q(
+        `delete from social_siwe_nonces where nonce in (
+           select nonce from social_siwe_nonces where expires_at < to_timestamp($1 / 1000.0) limit 100
+         )`,
+        [row.expiresAt],
+      );
+      await q(
         `insert into social_siwe_nonces (nonce, address, expires_at, message)
          values ($1, $2, to_timestamp($3 / 1000.0), $4)
          on conflict (nonce) do update set address = excluded.address, expires_at = excluded.expires_at, message = excluded.message`,
@@ -276,6 +282,18 @@ export function createPostgresRepo(connectionString: string): SocialRepo {
         await client.query(
           `insert into social_actions (action, address, at_ms) values ($1, $2, $3)`,
           [action, key, at],
+        );
+        await client.query(
+          `delete from social_actions where ctid in (
+             select ctid from social_actions where at_ms < $1 limit 200
+           )`,
+          [at - 48 * 60 * 60 * 1000],
+        );
+        await client.query(
+          `delete from social_siwe_nonces where nonce in (
+             select nonce from social_siwe_nonces where expires_at < to_timestamp($1 / 1000.0) limit 100
+           )`,
+          [at],
         );
         await client.query("commit");
         return true;

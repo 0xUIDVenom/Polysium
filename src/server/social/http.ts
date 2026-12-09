@@ -18,6 +18,7 @@ import {
   readCookie,
   sameAddress,
   sessionCookie,
+  signInBindingError,
   signatureMatches,
 } from "./auth.ts";
 import { createRpcChain, type ChainSource } from "./chain.ts";
@@ -31,7 +32,7 @@ import {
 } from "./pnl.ts";
 import { decodeCursor, resolveMarketKey } from "./markets.ts";
 import { getPostgresRepo } from "./postgres.ts";
-import { getMemoryRepo } from "./repo.ts";
+import { createMemoryRepo, getMemoryRepo } from "./repo.ts";
 import { cleanKey, sanitizeText } from "./text.ts";
 import type { CallRow, CommentRow, Side, SocialRepo } from "./types.ts";
 
@@ -77,11 +78,8 @@ function socialPath(request: Request): string {
 }
 
 function originOf(request: Request): { host: string; proto: string; origin: string } {
-  const host = (
-    request.headers.get("x-forwarded-host") ??
-    request.headers.get("host") ??
-    "localhost"
-  )
+  const url = new URL(request.url);
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host)
     .split(",")[0]
     .trim();
   const forwarded = request.headers.get("x-forwarded-proto");
@@ -146,6 +144,7 @@ export function createSocialApp(deps: Deps = {}) {
     return rpc;
   };
 
+  const fallbackLimits = createMemoryRepo();
   const store = async (): Promise<SocialRepo | null> => {
     if (mode === "disabled") return null;
     if (deps.repo) return deps.repo;
@@ -299,10 +298,10 @@ export function createSocialApp(deps: Deps = {}) {
       if (request.method === "POST" && path === "/comments") return postComment(request);
       if (request.method === "POST" && path === "/comments/like") return like(request);
       if (request.method === "POST" && path === "/comments/report") return report(request);
-      if (request.method === "GET" && path === "/calls") return listCalls(url);
+      if (request.method === "GET" && path === "/calls") return listCalls(request, url);
       if (request.method === "POST" && path === "/calls") return postCall(request);
-      if (request.method === "GET" && path === "/leaderboard") return leaderboard();
-      if (request.method === "GET" && path === "/chain") return chainView(url);
+      if (request.method === "GET" && path === "/leaderboard") return leaderboard(request);
+      if (request.method === "GET" && path === "/chain") return chainView(request, url);
       if (request.method === "POST" && path === "/admin/hide") return hide(request);
       return json(404, { error: "Not found." });
     } catch (error) {
@@ -341,12 +340,14 @@ export function createSocialApp(deps: Deps = {}) {
       if (!kind || !/^[a-z0-9_]+$/.test(id)) return json(400, { error: "Missing subject." });
       message = buildAdminMessage({ kind, id, hide: body.hide !== false, nonce });
     } else {
+      const issuedMs = now();
       message = buildSignInMessage({
         domain: where.host,
         address: getAddress(address),
         uri: where.origin,
         nonce,
-        issuedAt: new Date(now()).toISOString(),
+        issuedAt: new Date(issuedMs).toISOString(),
+        expirationTime: new Date(issuedMs + NONCE_MS).toISOString(),
       });
     }
     await repo.putNonce({ nonce, address, message, expiresAt: now() + NONCE_MS });
@@ -359,8 +360,9 @@ export function createSocialApp(deps: Deps = {}) {
     const message = str(body.message);
     const signature = str(body.signature);
     const parsed = parseSignInMessage(message);
-    if (!parsed || parsed.chainId !== CHAIN_ID)
-      return json(400, { error: "Sign the Polysium message." });
+    if (!parsed) return json(400, { error: "Sign the Polysium message." });
+    const binding = signInBindingError(parsed, originOf(request).host, now());
+    if (binding) return json(401, { error: binding });
     const repo = await store();
     if (!repo) return comingSoon();
     const nonce = await repo.takeNonce(parsed.nonce);
@@ -477,6 +479,7 @@ export function createSocialApp(deps: Deps = {}) {
     if (body instanceof Response) return body;
     const id = cleanKey(str(body.id));
     if (!id) return json(400, { error: "Missing comment." });
+    if (!(await repo.getComment(id))) return json(404, { error: "That comment is gone." });
     if (!(await consume(repo, "like", author, [[3_600_000, 60]]))) {
       return json(429, { error: "Slow down and try again." });
     }
@@ -510,7 +513,17 @@ export function createSocialApp(deps: Deps = {}) {
     return json(200, { ok: true });
   }
 
-  async function listCalls(url: URL): Promise<Response> {
+  async function chainGate(request: Request): Promise<Response | null> {
+    const repo = (await store()) ?? fallbackLimits;
+    const ip = clientIp(request);
+    const ok = await consume(repo, "chain-ip", ip, [[60_000, ip === "unknown" ? 10 : 30]]);
+    if (!ok) return json(429, { error: "Slow down and try again." });
+    return null;
+  }
+
+  async function listCalls(request: Request, url: URL): Promise<Response> {
+    const gated = await chainGate(request);
+    if (gated) return gated;
     if (mode === "disabled") return json(200, { mode, notice: "Comments coming soon", calls: [] });
     const repo = await store();
     if (!repo) return json(200, { mode, notice: "Comments coming soon", calls: [] });
@@ -548,7 +561,11 @@ export function createSocialApp(deps: Deps = {}) {
     if (!marketKey || !resolved || !side || outcome == null || !sideMatches)
       return json(400, { error: "Pick a side." });
     if (thesis.error) return json(400, { error: thesis.error });
-    if (onchainId == null) return json(400, { error: "This market is not on chain yet." });
+    if (resolved.onchainId == null) return json(400, { error: "This market is not on chain yet." });
+    if (onchainId != null && onchainId !== resolved.onchainId) {
+      return json(400, { error: "That call does not match this market." });
+    }
+    const onchainMarket = resolved.onchainId;
     if (
       !(await consume(repo, "call", author, [
         [60_000, 1],
@@ -559,7 +576,7 @@ export function createSocialApp(deps: Deps = {}) {
     }
     let snapshot;
     try {
-      snapshot = await chain().snapshot(onchainId);
+      snapshot = await chain().snapshot(onchainMarket);
     } catch {
       return json(503, { error: "Couldn't read the market price. Try again." });
     }
@@ -568,7 +585,7 @@ export function createSocialApp(deps: Deps = {}) {
     const call: CallRow = {
       id: newId("call"),
       marketKey,
-      onchainId,
+      onchainId: onchainMarket,
       author,
       outcome,
       side,
@@ -585,7 +602,9 @@ export function createSocialApp(deps: Deps = {}) {
     return json(201, { call: attachCall(call, entry) });
   }
 
-  async function leaderboard(): Promise<Response> {
+  async function leaderboard(request: Request): Promise<Response> {
+    const gated = await chainGate(request);
+    if (gated) return gated;
     let books = new Map<string, TraderBook>();
     let marks = new Map<string, number[]>();
     try {
@@ -662,7 +681,9 @@ export function createSocialApp(deps: Deps = {}) {
     return json(200, { mode, callers, traders });
   }
 
-  async function chainView(url: URL): Promise<Response> {
+  async function chainView(request: Request, url: URL): Promise<Response> {
+    const gated = await chainGate(request);
+    if (gated) return gated;
     const onchainId = onchainOf(url.searchParams.get("onchainId"));
     const requested = (url.searchParams.get("addresses") ?? "")
       .split(",")
@@ -721,7 +742,9 @@ export function createSocialApp(deps: Deps = {}) {
         const row = trader?.markets.find((item) => item.marketId === String(onchainId));
         const position = primaryPosition(row);
         traders[address] = {
-          positionLabel: position ? `${position.label} ${formatShares(position.shares)} sh` : null,
+          positionLabel: position
+            ? `${position.label} ${formatShares(position.shares)} sh${position.transferred ? " transferred" : ""}`
+            : null,
           pnl: row ? rawToNumber(row.pnl) : null,
           pnlLabel: row ? formatSignedUsd(row.pnl) : null,
           allTime: trader ? rawToNumber(trader.allTime) : null,
