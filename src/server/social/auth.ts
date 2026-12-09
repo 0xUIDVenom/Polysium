@@ -36,7 +36,43 @@ export function newId(prefix: string): string {
   return `${prefix}_${randomBytes(12).toString("hex")}`;
 }
 
-/** EIP-4361 (Sign-In with Ethereum). `domain` and `uri` are the request host. */
+const DEFAULT_SIWE_DOMAINS = ["polysium.app", "www.polysium.app"];
+/** Local hosts are allowed only when this is not a production deployment. */
+const DEV_SIWE_DOMAINS = ["localhost", "localhost:8080", "127.0.0.1", "127.0.0.1:8080"];
+
+/**
+ * Sites that may appear in a SIWE message. `SIWE_DOMAINS` replaces the default
+ * production list. Localhost is added only outside `VERCEL_ENV=production`.
+ */
+export function siweDomains(env: NodeJS.ProcessEnv = process.env): string[] {
+  const configured = (env.SIWE_DOMAINS ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  const domains = configured.length > 0 ? configured : [...DEFAULT_SIWE_DOMAINS];
+  if (env.VERCEL_ENV === "production") return [...new Set(domains)];
+  return [...new Set([...domains, ...DEV_SIWE_DOMAINS])];
+}
+
+/** Origin the browser sent, when its host is on the SIWE allowlist. */
+export function siweOrigin(
+  originHeader: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): { domain: string; uri: string; secure: boolean } | null {
+  if (!originHeader) return null;
+  let url: URL;
+  try {
+    url = new URL(originHeader);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const domain = url.host.toLowerCase();
+  if (!siweDomains(env).includes(domain)) return null;
+  return { domain, uri: `${url.protocol}//${domain}`, secure: url.protocol === "https:" };
+}
+
+/** EIP-4361 (Sign-In with Ethereum). `domain` and `uri` come from the allowlist. */
 export function buildSignInMessage(input: {
   domain: string;
   address: string;
@@ -87,20 +123,39 @@ export function parseSignInMessage(message: string): SignInFields | null {
   return { domain, address, uri, nonce, issuedAt, expirationTime, chainId: Number(chain) };
 }
 
-/** Reject a sign-in that was not issued for this host, chain, and time window. */
+/**
+ * Reject a sign-in whose domain or URI is outside the allowlist, or whose
+ * domain and URI do not match the Origin header. The request Host is ignored.
+ */
 export function signInBindingError(
   parsed: SignInFields,
-  host: string,
+  originHeader: string | null,
+  domains: readonly string[],
   nowMs: number,
 ): string | null {
-  if (parsed.domain !== host) return "Sign-in was issued for a different site.";
+  const allow = new Set(domains.map((domain) => domain.toLowerCase()));
+  const domain = parsed.domain.toLowerCase();
+  if (!allow.has(domain)) return "Sign-in was issued for a different site.";
   let uriHost = "";
   try {
-    uriHost = new URL(parsed.uri).host;
+    uriHost = new URL(parsed.uri).host.toLowerCase();
   } catch {
     return "Sign the Polysium message.";
   }
-  if (uriHost !== host) return "Sign-in was issued for a different site.";
+  if (!allow.has(uriHost)) return "Sign-in was issued for a different site.";
+  let originHost = "";
+  try {
+    const url = new URL(originHeader ?? "");
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return "Sign-in was issued for a different site.";
+    }
+    originHost = url.host.toLowerCase();
+  } catch {
+    return "Sign-in was issued for a different site.";
+  }
+  if (!allow.has(originHost) || originHost !== domain || originHost !== uriHost) {
+    return "Sign-in was issued for a different site.";
+  }
   if (parsed.chainId !== CHAIN_ID) return "Sign the Polysium message.";
   const issued = Date.parse(parsed.issuedAt);
   const expires = Date.parse(parsed.expirationTime);

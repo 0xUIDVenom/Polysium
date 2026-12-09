@@ -83,7 +83,16 @@ export function createMemoryRepo(): SocialRepo {
       return true;
     },
     async insertCall(row) {
+      if (calls.some((call) => call.marketKey === row.marketKey && call.author === row.author)) {
+        const error = new Error("duplicate call") as Error & { code: string };
+        error.code = "23505";
+        throw error;
+      }
       calls.push(row);
+    },
+    async countCallsByAuthor(marketKey, author) {
+      const who = author.toLowerCase();
+      return calls.filter((call) => call.marketKey === marketKey && call.author === who).length;
     },
     async listCalls(marketKey) {
       return calls

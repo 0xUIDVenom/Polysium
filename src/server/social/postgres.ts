@@ -235,6 +235,14 @@ export function createPostgresRepo(connectionString: string): SocialRepo {
       ]);
       return rows.length > 0;
     },
+    async countCallsByAuthor(marketKey, author) {
+      const rows = await q(
+        `select count(*)::int as n from social_calls
+         where author = $1 and (market_key = $2 or market_id = $2)`,
+        [author.toLowerCase(), marketKey],
+      );
+      return Number(rows[0]?.n ?? 0);
+    },
     async insertCall(row) {
       await q(
         `insert into social_calls

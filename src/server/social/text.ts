@@ -38,8 +38,7 @@ function neutralizeLinks(input: string): string {
     .replace(/[\u2024\u02D9]/g, ".")
     .replace(/hxxps/gi, "https")
     .replace(/hxxp/gi, "http")
-    .replace(DOT_TRICK, ".")
-    .replace(/\s*\.\s*/g, ".");
+    .replace(DOT_TRICK, ".");
   return text
     .replace(DOMAIN, "[link removed]")
     .replace(/\b0x[a-fA-F0-9]{40}\b/g, "[address removed]");

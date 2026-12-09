@@ -22,6 +22,8 @@ import {
   sessionCookie,
   signInBindingError,
   signatureMatches,
+  siweDomains,
+  siweOrigin,
 } from "./auth.ts";
 import { createRpcChain, type ChainSource } from "./chain.ts";
 import {
@@ -79,51 +81,11 @@ function socialPath(request: Request): string {
   return path.slice(at + marker.length) || "/";
 }
 
-function originOf(
-  request: Request,
-  env: NodeJS.ProcessEnv,
-): { host: string; proto: string; origin: string } {
-  const url = new URL(request.url);
-  // Vercel overwrites x-forwarded-host and x-forwarded-proto with the public
-  // host (polysium.app in production). Off Vercel those headers are spoofable,
-  // so the SIWE domain is the Host header the request actually arrived on.
-  const host = (
-    env.VERCEL
-      ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host)
-      : (request.headers.get("host") ?? url.host)
-  )
-    .split(",")[0]
-    .trim();
-  const proto = (
-    env.VERCEL
-      ? (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", ""))
-      : url.protocol.replace(":", "")
-  )
-    .split(",")[0]
-    .trim();
-  return { host, proto, origin: `${proto}://${host}` };
-}
-
 function csrfOk(request: Request, env: NodeJS.ProcessEnv): boolean {
   if (request.headers.get("x-polysium-csrf") !== "1") return false;
   const origin = request.headers.get("origin");
   if (!origin) return true;
-  try {
-    return new URL(origin).host === originOf(request, env).host;
-  } catch {
-    return false;
-  }
-}
-
-/** Verify requires Origin, and it must be the same host the SIWE message names. */
-function originMatchesHost(request: Request, env: NodeJS.ProcessEnv): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  try {
-    return new URL(origin).host === originOf(request, env).host;
-  } catch {
-    return false;
-  }
+  return siweOrigin(origin, env) != null;
 }
 
 async function readJson(request: Request): Promise<Record<string, unknown> | Response> {
@@ -360,8 +322,8 @@ export function createSocialApp(deps: Deps = {}) {
       return json(429, { error: "Slow down and try again." });
     }
     const nonce = newNonce();
-    const where = originOf(request, env);
     const purpose = body.purpose === "hide" ? "hide" : "signin";
+    const site = siweOrigin(request.headers.get("origin"), env);
     let message: string;
     if (purpose === "hide") {
       if (!sameAddress(address, owner)) return json(403, { error: "Not allowed." });
@@ -370,11 +332,12 @@ export function createSocialApp(deps: Deps = {}) {
       if (!kind || !/^[a-z0-9_]+$/.test(id)) return json(400, { error: "Missing subject." });
       message = buildAdminMessage({ kind, id, hide: body.hide !== false, nonce });
     } else {
+      if (!site) return json(400, { error: "Sign-in was issued for a different site." });
       const issuedMs = now();
       message = buildSignInMessage({
-        domain: where.host,
+        domain: site.domain,
         address: getAddress(address),
-        uri: where.origin,
+        uri: site.uri,
         nonce,
         issuedAt: new Date(issuedMs).toISOString(),
         expirationTime: new Date(issuedMs + NONCE_MS).toISOString(),
@@ -392,7 +355,7 @@ export function createSocialApp(deps: Deps = {}) {
       200,
       { nonce, message },
       {
-        "set-cookie": preSessionCookie(bind, Math.floor(NONCE_MS / 1000), where.proto === "https"),
+        "set-cookie": preSessionCookie(bind, Math.floor(NONCE_MS / 1000), site?.secure === true),
       },
     );
   }
@@ -404,12 +367,13 @@ export function createSocialApp(deps: Deps = {}) {
     const signature = str(body.signature);
     const parsed = parseSignInMessage(message);
     if (!parsed) return json(400, { error: "Sign the Polysium message." });
-    const where = originOf(request, env);
-    const binding = signInBindingError(parsed, where.host, now());
+    const binding = signInBindingError(
+      parsed,
+      request.headers.get("origin"),
+      siweDomains(env),
+      now(),
+    );
     if (binding) return json(401, { error: binding });
-    if (!originMatchesHost(request, env)) {
-      return json(401, { error: "Sign-in was issued for a different site." });
-    }
     const repo = await store();
     if (!repo) return comingSoon();
     const nonce = await repo.getNonce(parsed.nonce);
@@ -433,7 +397,7 @@ export function createSocialApp(deps: Deps = {}) {
     const token = newSessionToken();
     const address = parsed.address.toLowerCase();
     await repo.putSession({ tokenHash: hashToken(token), address, expiresAt: now() + SESSION_MS });
-    const secure = where.proto === "https";
+    const secure = siweOrigin(request.headers.get("origin"), env)?.secure === true;
     return json(
       200,
       { address },
@@ -445,7 +409,7 @@ export function createSocialApp(deps: Deps = {}) {
     const repo = await store();
     const token = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
     if (repo && token) await repo.deleteSession(hashToken(token));
-    const secure = originOf(request, env).proto === "https";
+    const secure = siweOrigin(request.headers.get("origin"), env)?.secure === true;
     return json(200, { ok: true }, { "set-cookie": sessionCookie("", 0, secure) });
   }
 
@@ -639,7 +603,7 @@ export function createSocialApp(deps: Deps = {}) {
     if (snapshot.status !== "open") return json(400, { error: "This market is not open." });
     const entry = snapshot.prices[outcome];
     if (entry == null) return json(400, { error: "That outcome is not on this market." });
-    if ((await repo.listCalls(marketKey)).some((call) => call.author === author)) {
+    if ((await repo.countCallsByAuthor(marketKey, author)) > 0) {
       return json(409, { error: "You already called this market." });
     }
     const call: CallRow = {
@@ -658,7 +622,12 @@ export function createSocialApp(deps: Deps = {}) {
       hidden: false,
       likes: 0,
     };
-    await repo.insertCall(call);
+    try {
+      await repo.insertCall(call);
+    } catch (error) {
+      if (isDuplicateCall(error)) return json(409, { error: "You already called this market." });
+      throw error;
+    }
     return json(201, { call: attachCall(call, entry) });
   }
 
@@ -891,6 +860,15 @@ export function createSocialApp(deps: Deps = {}) {
   }
 
   return { mode, handle };
+}
+
+function isDuplicateCall(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: string }).code === "23505"
+  );
 }
 
 function formatPrice(wad: bigint): string {

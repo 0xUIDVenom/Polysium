@@ -466,7 +466,9 @@ describe("social API", () => {
     assert.equal(sanitizeText("see example[.]com/phish", 200).text, "see [link removed]");
     assert.equal(sanitizeText("see example\uFF0Ecom/phish", 200).text, "see [link removed]");
     assert.equal(sanitizeText("see evil\u2024com/phish", 200).text, "see [link removed]");
-    assert.equal(sanitizeText("see evil . com/phish", 200).text, "see [link removed]");
+    assert.equal(sanitizeText("see evil . com/phish", 200).text, "see evil . com/phish");
+    assert.equal(sanitizeText("gm. LFG", 200).text, "gm. LFG");
+    assert.equal(sanitizeText("Ends at 5. PM", 200).text, "Ends at 5. PM");
     assert.equal(sanitizeText("go bit.ly/abc now", 200).text, "go [link removed] now");
     assert.equal(
       sanitizeText("see ex\u200bample.com please", 200).text,
@@ -566,6 +568,63 @@ describe("social API", () => {
     clock += 60_001;
     const again = await app.handle(
       call("/api/social/calls", { method: "POST", headers: CSRF, cookie, body }),
+    );
+    assert.equal(again.status, 409);
+  });
+
+  it("blocks a second call when the first one is hidden", async () => {
+    const author = privateKeyToAccount(generatePrivateKey());
+    const repo = createMemoryRepo();
+    const who = author.address.toLowerCase();
+    await repo.insertCall({
+      id: "call_hidden",
+      marketKey: "hype-ge-60-dec22",
+      onchainId: 0,
+      author: who,
+      outcome: 0,
+      side: "yes",
+      entryPrice: 0.4,
+      odds: 2.5,
+      blockNumber: "1",
+      thesis: "already in",
+      createdAt: 1,
+      verified: true,
+      hidden: true,
+      likes: 0,
+    });
+    for (let i = 0; i < 200; i += 1) {
+      await repo.insertCall({
+        id: `call_other_${i}`,
+        marketKey: "hype-ge-60-dec22",
+        onchainId: 0,
+        author: `0x${(i + 1).toString(16).padStart(40, "0")}`,
+        outcome: 0,
+        side: "yes",
+        entryPrice: 0.4,
+        odds: 2.5,
+        blockNumber: "1",
+        thesis: "someone else",
+        createdAt: 2 + i,
+        verified: true,
+        hidden: false,
+        likes: 0,
+      });
+    }
+    assert.equal(await repo.countCallsByAuthor("hype-ge-60-dec22", who), 1);
+    const app = createSocialApp({ repo, chain: chainFor(author.address) });
+    const cookie = await signIn(app, author.address, author);
+    const again = await app.handle(
+      call("/api/social/calls", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: {
+          marketKey: "hype-ge-60-dec22",
+          outcome: 0,
+          side: "yes",
+          thesis: "Trying again",
+        },
+      }),
     );
     assert.equal(again.status, 409);
   });

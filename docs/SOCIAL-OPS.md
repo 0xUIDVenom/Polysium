@@ -2,13 +2,14 @@
 
 Comments, callouts, and wallet sessions are stored when `POSTGRES_URL` or `DATABASE_URL` is set. Use Neon (Vercel Marketplace) or any Postgres. `npm run build` applies `migrations/0001_social.sql`, `migrations/0002_social_profile.sql`, and `migrations/0003_social_layer.sql` when `DATABASE_URL` is present. Point `DATABASE_URL` at the same database as `POSTGRES_URL` if the host only injects one of them into the build.
 
-| Variable               | Where  | Purpose                                                                           |
-| ---------------------- | ------ | --------------------------------------------------------------------------------- |
-| `DATABASE_URL`         | server | Postgres connection string. Also the migrator.                                    |
-| `POSTGRES_URL`         | server | Accepted alias. Used when `DATABASE_URL` is empty.                                |
-| `ELYSIUM_RPC_URL`      | server | RPC for badges and call snapshots. Defaults to `https://rpc.elysium.kinetiq.xyz`. |
-| `VITE_CHAIN`           | build  | `mainnet` reads the exchange in `public/deployments/99901.json`.                  |
-| `VITE_ELYSIUM_RPC_URL` | build  | Browser RPC. The server does not read this.                                       |
+| Variable               | Where  | Purpose                                                                                                                  |
+| ---------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`         | server | Postgres connection string. Also the migrator.                                                                           |
+| `POSTGRES_URL`         | server | Accepted alias. Used when `DATABASE_URL` is empty.                                                                       |
+| `ELYSIUM_RPC_URL`      | server | RPC for badges and call snapshots. Defaults to `https://rpc.elysium.kinetiq.xyz`.                                        |
+| `SIWE_DOMAINS`         | server | Comma-separated SIWE allowlist. Defaults to `polysium.app,www.polysium.app`. Localhost is added only outside production. |
+| `VITE_CHAIN`           | build  | `mainnet` reads the exchange in `public/deployments/99901.json`.                                                         |
+| `VITE_ELYSIUM_RPC_URL` | build  | Browser RPC. The server does not read this.                                                                              |
 
 No new secret is required. Sign-in is an EIP-191 signature over a one-time nonce. The session token is an httpOnly `SameSite=Lax` cookie named `polysium_session`. It is not a password, email, or phone number.
 

@@ -79,6 +79,8 @@ export interface SocialRepo {
   report(row: ReportRow): Promise<"ok" | "duplicate">;
   setHidden(kind: "comment" | "call", id: string, hidden: boolean): Promise<boolean>;
   insertCall(row: CallRow): Promise<void>;
+  /** Every call by this author on the market, including hidden rows. */
+  countCallsByAuthor(marketKey: string, author: string): Promise<number>;
   listCalls(marketKey?: string): Promise<CallRow[]>;
   /** Check every window and record the hit in one step. False means limited. */
   tryConsume(action: string, subject: string, rules: RateRule[], at: number): Promise<boolean>;

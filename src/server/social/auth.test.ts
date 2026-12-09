@@ -8,6 +8,7 @@ import {
   preSessionCookie,
   sessionCookie,
   signInBindingError,
+  siweDomains,
 } from "./auth.ts";
 import type { ChainSource } from "./chain.ts";
 import { createSocialApp } from "./http.ts";
@@ -435,14 +436,72 @@ describe("wallet session", () => {
     });
     const parsed = parseSignInMessage(message);
     assert.ok(parsed);
+    const allowed = ["polysium.app", "www.polysium.app"];
     assert.equal(
-      signInBindingError(parsed, "localhost:8080", Date.parse("2026-12-09T00:01:00.000Z")),
+      signInBindingError(
+        parsed,
+        "https://polysium.app",
+        allowed,
+        Date.parse("2026-12-09T00:01:00.000Z"),
+      ),
       "Sign-in was issued for a different site.",
     );
     assert.equal(
-      signInBindingError(parsed, "evil.example", Date.parse("2026-12-09T00:01:00.000Z")),
+      signInBindingError(
+        parsed,
+        "https://evil.example",
+        ["evil.example"],
+        Date.parse("2026-12-09T00:01:00.000Z"),
+      ),
       null,
     );
+  });
+
+  it("rejects a relayed nonce that forges the Host header", async () => {
+    const app = createSocialApp({
+      repo: createMemoryRepo(),
+      chain,
+      mode: "memory",
+      env: { VERCEL: "1", VERCEL_ENV: "production" } as NodeJS.ProcessEnv,
+    });
+    assert.deepEqual(siweDomains({ VERCEL_ENV: "production" } as NodeJS.ProcessEnv), [
+      "polysium.app",
+      "www.polysium.app",
+    ]);
+    const account = privateKeyToAccount(generatePrivateKey());
+    const relayed = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: {
+          ...CSRF,
+          "x-forwarded-host": "evil.example",
+          "x-forwarded-proto": "https",
+          origin: "https://evil.example",
+        },
+        body: { address: account.address },
+      }),
+    );
+    assert.ok(relayed.status >= 400 && relayed.status < 500);
+    const relayedBody = (await relayed.json()) as { message?: string };
+    assert.equal(relayedBody.message, undefined);
+
+    const issuedRes = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: {
+          ...CSRF,
+          "x-forwarded-host": "evil.example",
+          "x-forwarded-proto": "https",
+          origin: "https://polysium.app",
+        },
+        body: { address: account.address },
+      }),
+    );
+    assert.equal(issuedRes.status, 200);
+    const issued = (await issuedRes.json()) as { message: string };
+    assert.match(issued.message, /^polysium\.app wants you to sign in/m);
+    assert.match(issued.message, /^URI: https:\/\/polysium\.app$/m);
+    assert.doesNotMatch(issued.message, /evil\.example/);
   });
 
   it("keeps the session cookie httpOnly even when the flag helper is called directly", () => {
