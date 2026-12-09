@@ -1026,9 +1026,8 @@ function DeployPage() {
 
         <Hip4Admin
           account={account}
-          canSign={Boolean(account) && ownerOk && onMainnet && !busy && Boolean(exchange)}
+          canSign={Boolean(account) && ownerOk && onMainnet && !busy}
           busy={busy}
-          exchange={exchange}
           send={async (label, to, data) => {
             if (!account) return null;
             return run(label, () => wallet().sendTransaction({ to, data, account: account as Address, chain: elysium }));

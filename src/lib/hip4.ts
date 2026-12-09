@@ -1,11 +1,17 @@
-/** HIP-4 mirror helpers. Pure: no network, no keys, no signing. */
+/** HIP-4 mirror helpers. No network, no keys, no signing. */
+import { encodeFunctionData } from "viem";
 
 export const HL_INFO = "https://api.hyperliquid.xyz/info";
+/** Live PolysiumExchange on Elysium. HIP-4 approvals spend to this address only. */
+export const HIP4_EXCHANGE = "0x0888f39239835bc91ec82a70f74dd6dff9a073fe" as const;
 export const HIP4_SEED = 40_000_000n;
 export const HIP4_CAP = 400_000_000n;
 export const WAD = 10n ** 18n;
 export const MIN_PRICE_WAD = 10n ** 16n;
 export const MAX_PRICE_WAD = 99n * 10n ** 16n;
+/** PolysiumExchange.MIN_RESERVE. A binary seed reverts Depth below this. */
+export const MIN_RESERVE = 1_000_000n;
+export const STATUS_OPEN = 0;
 export const SETTLE_FRACTION_ONE = 1_000_000;
 
 export const HIP4_KINDS = ["recurring-priceBinary", "binaryPrice", "priceTouch"] as const;
@@ -65,7 +71,13 @@ export function classifyOutcome(outcome: { name: string; description: string }):
 
 type Clock = { year: number; month: number; day: number; hour: number; minute: number };
 
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** YYYYMMDD-HHMM in UTC. Rejects impossible calendar days, not only out-of-range digits. */
 export function parseHlTime(value: string): Clock | null {
+  if (!/^\d{8}-\d{4}$/.test(value)) return null;
   const match = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(value);
   if (!match) return null;
   const clock: Clock = {
@@ -75,8 +87,19 @@ export function parseHlTime(value: string): Clock | null {
     hour: Number(match[4]),
     minute: Number(match[5]),
   };
-  if (clock.month < 1 || clock.month > 12 || clock.day < 1 || clock.day > 31) return null;
+  if (clock.month < 1 || clock.month > 12 || clock.day < 1) return null;
+  if (clock.day > daysInMonth(clock.year, clock.month)) return null;
   if (clock.hour > 23 || clock.minute > 59) return null;
+  const instant = new Date(Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute));
+  if (
+    instant.getUTCFullYear() !== clock.year ||
+    instant.getUTCMonth() !== clock.month - 1 ||
+    instant.getUTCDate() !== clock.day ||
+    instant.getUTCHours() !== clock.hour ||
+    instant.getUTCMinutes() !== clock.minute
+  ) {
+    return null;
+  }
   return clock;
 }
 
@@ -138,13 +161,87 @@ export function decimalToWad(raw: string): bigint | null {
   return wad;
 }
 
-/** Yes mid clamped to [0.01, 0.99]. Returns null when the mid is not a decimal. */
+/**
+ * Reserves a binary createMarket would write. Null when the contract reverts
+ * BadPrice or Depth. Floor division matches MulDiv.mulDiv for these sizes.
+ */
+export function binarySeedReserves(opening: bigint, seed = HIP4_SEED): { yes: bigint; no: bigint } | null {
+  if (opening < MIN_PRICE_WAD || opening > MAX_PRICE_WAD) return null;
+  const noPrice = WAD - opening;
+  if (noPrice < MIN_PRICE_WAD) return null;
+  const low = opening < noPrice ? opening : noPrice;
+  const yes = (seed * low) / opening;
+  const no = (seed * low) / noPrice;
+  if (yes < MIN_RESERVE || no < MIN_RESERVE || yes > seed || no > seed) return null;
+  return { yes, no };
+}
+
+function lowestOpening(): bigint {
+  let lo = MIN_PRICE_WAD;
+  let hi = WAD / 2n;
+  while (lo < hi) {
+    const mid = (lo + hi) / 2n;
+    if (binarySeedReserves(mid)) hi = mid;
+    else lo = mid + 1n;
+  }
+  return lo;
+}
+
+function highestOpening(): bigint {
+  let lo = WAD / 2n;
+  let hi = MAX_PRICE_WAD;
+  while (lo < hi) {
+    const mid = (lo + hi + 1n) / 2n;
+    if (binarySeedReserves(mid)) lo = mid;
+    else hi = mid - 1n;
+  }
+  return lo;
+}
+
+/** Tightest Yes price a $40 binary seed can open. About 2.44% to 97.56%. */
+export const OPENING_MIN_WAD = lowestOpening();
+export const OPENING_MAX_WAD = highestOpening();
+
+/** Yes mid clamped into the range createMarket accepts for this seed. */
 export function openingPriceWad(yesMid: string): bigint | null {
   const wad = decimalToWad(yesMid);
   if (wad === null) return null;
-  if (wad < MIN_PRICE_WAD) return MIN_PRICE_WAD;
-  if (wad > MAX_PRICE_WAD) return MAX_PRICE_WAD;
+  if (wad < OPENING_MIN_WAD) return OPENING_MIN_WAD;
+  if (wad > OPENING_MAX_WAD) return OPENING_MAX_WAD;
   return wad;
+}
+
+/** True when the raw Yes mid is outside the seed range, so clamping would misprice it. */
+export function farOtmMid(yesMid: string): boolean {
+  const wad = decimalToWad(yesMid);
+  if (wad === null) return false;
+  return wad < OPENING_MIN_WAD || wad > OPENING_MAX_WAD;
+}
+
+export function mirrorCreateEnabled(kind: Hip4Kind): boolean {
+  return kind === "recurring-priceBinary" || kind === "binaryPrice";
+}
+
+const erc20ApproveAbi = [
+  {
+    type: "function",
+    name: "approve",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+] as const;
+
+/** USDC approve whose spender is HIP4_EXCHANGE. Callers cannot pass a different spender. */
+export function seedApproveCalldata(): `0x${string}` {
+  return encodeFunctionData({
+    abi: erc20ApproveAbi,
+    functionName: "approve",
+    args: [HIP4_EXCHANGE, HIP4_SEED],
+  });
 }
 
 /** Nearest cent. 0.74 -> 74. */
@@ -171,6 +268,8 @@ export type CreateMarketParams = {
   category: "crypto";
   tag: "HYPE";
   appUrl: string | null;
+  /** Raw Yes mid sits outside the seed range. Do not open it at the clamped price. */
+  farOtm: boolean;
 };
 
 export function createMarketParams(outcome: RawOutcome, yesMid: string | undefined): CreateMarketParams | null {
@@ -199,7 +298,45 @@ export function createMarketParams(outcome: RawOutcome, yesMid: string | undefin
     category: "crypto",
     tag: "HYPE",
     appUrl: hyperliquidOutcomeUrl({ kind: classified.kind, venue, fields: classified.fields }),
+    farOtm: yesMid !== undefined && farOtmMid(yesMid),
   };
+}
+
+export function mirrorSchedule(kind: Hip4Kind, description: string): { question: string; endTime: number } | null {
+  const fields = parseDescription(description);
+  if (!fields) return null;
+  const question = hip4Question(kind, fields);
+  const when = kind === "recurring-priceBinary" ? fields.expiry : fields.time;
+  const endTime = when ? endTimeUnix(when) : null;
+  if (!question || endTime === null) return null;
+  return { question, endTime };
+}
+
+export type TaggedMarket = { id: number; question: string; endTime: number; status: number };
+
+/** Same question and end time already on the exchange. Create must not add another. */
+export function duplicateMarket(rows: TaggedMarket[], question: string, endTime: number): TaggedMarket | null {
+  return rows.find((row) => row.id >= 0 && row.question === question && row.endTime === endTime) ?? null;
+}
+
+/**
+ * A summary(id) read may enable settle, void, settleScalar, or closeMarket only
+ * when it is the targeted market: same id, same question, same end time, still open.
+ */
+export function confirmMirrorRead(input: {
+  read: TaggedMarket;
+  targetId: number;
+  question: string;
+  endTime: number;
+  blockTime: number;
+  action: "resolve" | "close";
+}): boolean {
+  if (input.read.id !== input.targetId) return false;
+  if (input.read.question !== input.question) return false;
+  if (input.read.endTime !== input.endTime) return false;
+  if (input.read.status !== STATUS_OPEN) return false;
+  if (input.action === "close") return input.blockTime < input.read.endTime;
+  return input.blockTime >= input.read.endTime;
 }
 
 function slugify(text: string): string {
