@@ -16,3 +16,15 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: VITE_DEMO=false VITE_CHAIN=mainnet npm run build
       - run: node scripts/check-demo-bundle.mjs
+
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.10.1
+      - run: forge install foundry-rs/forge-std --no-commit
+        working-directory: contracts
+      - run: forge test --no-match-test testFork
+        working-directory: contracts

@@ -6,6 +6,7 @@
   "resolver": "0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd",
   "owner": "0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd",
   "deployBlock": "20517842",
+  "swapHelper": "",
   "hypePlanned": 4,
   "markets": [
     {

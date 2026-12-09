@@ -4,7 +4,6 @@ import { type Abi, type Address, type Hash, createPublicClient, createWalletClie
 import { Shell } from "@/components/shell";
 import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
 import {
-  GAS_UNITS,
   LAUNCH_CHAIN_ID,
   LAUNCH_OWNER,
   LAUNCH_USDC,
@@ -14,6 +13,8 @@ import {
   launchCaps,
   launchMarkets,
 } from "@/lib/admin-deploy";
+import swapDeploy from "@/lib/swap-deploy.json";
+import { HELPER_STORE, RESERVE_STORE, SWAP_POOL_ID, SWAP_ROUTER } from "@/lib/swap-route";
 
 export const Route = createFileRoute("/admin/deploy")({
   head: () => ({
@@ -28,6 +29,8 @@ export const Route = createFileRoute("/admin/deploy")({
 
 const MARKETS = launchMarkets();
 const ABI = exchangeDeployArtifact.abi as Abi;
+const reserveArtifact = swapDeploy.feeReserve as { bytecode: `0x${string}`; abi: Abi };
+const helperArtifact = swapDeploy.swapAndBuy as { bytecode: `0x${string}`; abi: Abi };
 const ZERO = "0x0000000000000000000000000000000000000000";
 const STORE = "polysium.admin-deploy.v1";
 
@@ -116,6 +119,9 @@ function DeployPage() {
   const [hypeBalance, setHypeBalance] = useState(0n);
   const [checks, setChecks] = useState<CheckRow[]>([]);
   const [copied, setCopied] = useState(false);
+  const [feeReserve, setFeeReserve] = useState("");
+  const [swapHelper, setSwapHelper] = useState("");
+  const [walletCapLive, setWalletCapLive] = useState<bigint | null>(null);
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
   const ownerOk = same(account, LAUNCH_OWNER);
@@ -135,12 +141,22 @@ function DeployPage() {
         setDeployBlock(saved.deployBlock || "0");
         setCreated(saved.markets ?? []);
       }
+      setFeeReserve(localStorage.getItem(RESERVE_STORE) || "");
+      setSwapHelper(localStorage.getItem(HELPER_STORE) || "");
     } catch {
       /* a bad local value just means the form starts empty */
     }
     void publicClient.getGasPrice().then(setGasPrice).catch(() => setGasPrice(0n));
     void publicClient.getBalance({ address: LAUNCH_OWNER }).then(setHypeBalance).catch(() => setHypeBalance(0n));
   }, []);
+
+  useEffect(() => {
+    if (!exchange) return;
+    void publicClient
+      .readContract({ address: exchange as Address, abi: ABI, functionName: "walletCap" })
+      .then((value) => setWalletCapLive(value as bigint))
+      .catch(() => setWalletCapLive(null));
+  }, [exchange]);
 
   function remember(next: Saved) {
     setExchange(next.exchange);
@@ -300,6 +316,39 @@ function DeployPage() {
     if (!receipt) return;
     const next = [...created, { id: market.id, marketId: (before as bigint).toString(), hash: receipt.transactionHash }];
     remember({ exchange, deployBlock, markets: next });
+  }
+
+  async function deployReserve() {
+    const receipt = await run("Deploy fee reserve", () =>
+      wallet().deployContract({
+        abi: reserveArtifact.abi,
+        bytecode: reserveArtifact.bytecode,
+        args: [LAUNCH_USDC, account as Address],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!receipt?.contractAddress) return;
+    setFeeReserve(receipt.contractAddress);
+    localStorage.setItem(RESERVE_STORE, receipt.contractAddress);
+    setNote(`Fee reserve ${receipt.contractAddress}. It can forward USDC only to another contract.`);
+  }
+
+  async function deployHelper() {
+    if (!exchange || !feeReserve) return;
+    const receipt = await run("Deploy swap helper", () =>
+      wallet().deployContract({
+        abi: helperArtifact.abi,
+        bytecode: helperArtifact.bytecode,
+        args: [exchange as Address, SWAP_ROUTER, feeReserve as Address],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!receipt?.contractAddress) return;
+    setSwapHelper(receipt.contractAddress);
+    localStorage.setItem(HELPER_STORE, receipt.contractAddress);
+    setNote(`Swap helper ${receipt.contractAddress}. Put it in swapHelper in the deployment JSON.`);
   }
 
   async function refreshChecks() {
@@ -507,6 +556,33 @@ function DeployPage() {
                 }}
               >
                 {copied ? "Copied" : "Copy JSON"}
+              </Action>
+            </div>
+          </Step>
+
+          <Step n="7" title="Deploy the HYPE to USDC swap helper">
+            <p className="text-sm text-muted">
+              Native HYPE swaps through Uniswap v4 router {SWAP_ROUTER}, pool {SWAP_POOL_ID}, the hookless 0.30% HYPE/USDC pool. The helper takes 0.30% (hard cap 1%) and sends all of it to the fee reserve, then buys on the exchange above. You sign both deploys. This page does not hold a key.
+            </p>
+            <p className="mt-2 text-sm text-muted">
+              The exchange counts the helper as one wallet.{" "}
+              {walletCapLive == null
+                ? "Read walletCap before traders use this path."
+                : walletCapLive === 0n
+                  ? "walletCap is off, so the helper is not capped per market."
+                  : `walletCap is ${dollars(walletCapLive)}. After that much USDC on one market, further swap-and-buys revert.`}
+            </p>
+            {feeReserve ? <p className="mt-2 break-all text-sm text-fg">Fee reserve {feeReserve}</p> : null}
+            {swapHelper ? <p className="mt-2 break-all text-sm text-fg">Swap helper {swapHelper}</p> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy)} onClick={() => void deployReserve()}>
+                Deploy fee reserve
+              </Action>
+              <Action
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !exchange || !feeReserve}
+                onClick={() => void deployHelper()}
+              >
+                Deploy swap helper
               </Action>
             </div>
           </Step>
