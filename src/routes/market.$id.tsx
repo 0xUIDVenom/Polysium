@@ -10,6 +10,7 @@ import { useCatalog } from "@/lib/catalog";
 import { readPriceHistory } from "@/lib/onchain";
 import { sideQuotes } from "@/lib/outcome-side";
 import { MarketSocial } from "@/components/social/market-panel";
+import { Hip4Badge, hip4Cents, useHip4Mark } from "@/components/hip4-mirror";
 
 const ranges = ["1H", "6H", "1D", "1W", "1M", "ALL"] as const;
 
@@ -53,6 +54,8 @@ function MarketBody({ id }: { id: string }) {
   const [bookOpen, setBookOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [spot, setSpot] = useState<number | null>(null);
+  const hip4 = useHip4Mark(market?.hip4?.hlOutcome);
+  const hlCents = hip4Cents(market, hip4.data);
   useEffect(() => {
     if (market) {
       document.title = `${market.title} · Polysium`;
@@ -110,6 +113,7 @@ function MarketBody({ id }: { id: string }) {
           <AssetIcon market={market} className="size-10" />
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{market.title}</h1>
         </div>
+        <Hip4Badge market={market} />
         <div className="mt-4 flex flex-wrap gap-1">
           {ranges.map((item) => (
             <button key={item} onClick={() => setRange(item)} className={`h-7 rounded-full px-2 text-xs font-semibold ${range === item ? "bg-fg text-bg" : "text-muted"}`}>
@@ -133,6 +137,7 @@ function MarketBody({ id }: { id: string }) {
                 <p className="text-xs text-faint tabular-nums">{compactUsd(market.volume / market.outcomes.length)} Vol</p>
               </button>
               <span className="w-16 text-right text-2xl font-semibold tabular-nums">{Math.round(outcome.price)}%</span>
+              {outcome.name === "Yes" && hlCents != null ? <span className="text-sm text-muted tabular-nums">HL {hlCents}¢</span> : null}
               <OutcomeButtons market={market} outcome={outcome} onPick={setOutcomeId} />
             </li>
           ))}

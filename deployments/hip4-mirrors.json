@@ -1,0 +1,90 @@
+[
+  {
+    "hlOutcome": 53891,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:HYPE-USDC perp mark|seconds:3|target:75|time:20270101-0000",
+    "venue": "out",
+    "kind": "priceTouch",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 53892,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:HYPE-USDC perp mark|seconds:3|target:80|time:20270101-0000",
+    "venue": "out",
+    "kind": "priceTouch",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 55648,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:HYPE-USDC perp mark|seconds:3|target:70|time:20270101-0000",
+    "venue": "out",
+    "kind": "priceTouch",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 58215,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:the Hyperliquid HYPE perp trade|seconds:90|threshold:62.5|time:20261211-0800",
+    "venue": "skew",
+    "kind": "binaryPrice",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 58216,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:the Hyperliquid HYPE perp trade|seconds:90|threshold:67.5|time:20261211-0800",
+    "venue": "skew",
+    "kind": "binaryPrice",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 58217,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:the Hyperliquid HYPE perp trade|seconds:90|threshold:57.5|time:20261211-0800",
+    "venue": "skew",
+    "kind": "binaryPrice",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 59646,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:HYPE-USDC perp mark|seconds:3|target:65|time:20270101-0000",
+    "venue": "out",
+    "kind": "priceTouch",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 60042,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:HYPE-USDC perp mark|seconds:3|target:55|time:20270101-0000",
+    "venue": "out",
+    "kind": "priceTouch",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 60043,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:HYPE-USDC perp mark|seconds:3|target:50|time:20270101-0000",
+    "venue": "out",
+    "kind": "priceTouch",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 64742,
+    "polysiumId": null,
+    "descriptionSnapshot": "class:priceBinary|underlying:HYPE|expiry:20261210-0600|targetPrice:59.159|period:1d",
+    "venue": null,
+    "kind": "recurring-priceBinary",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  },
+  {
+    "hlOutcome": 64973,
+    "polysiumId": null,
+    "descriptionSnapshot": "perp:HYPE|priceDescription:HYPE-USDC perp mark|seconds:60|threshold:60.548|time:20261209-0930",
+    "venue": "out",
+    "kind": "binaryPrice",
+    "mirroredAt": "2026-12-09T09:18:31.239Z"
+  }
+]

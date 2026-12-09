@@ -33,6 +33,13 @@ export type Market = {
   /** Unix seconds. Buys and sells stop at this time. */
   endsAt?: number;
   resolutionSource?: string;
+  /** Set when this market mirrors a Hyperliquid HIP-4 outcome. */
+  hip4?: {
+    hlOutcome: number;
+    kind: "recurring-priceBinary" | "binaryPrice" | "priceTouch";
+    appUrl: string | null;
+    apiCite: string;
+  };
   layout?: "binary" | "multi" | "sports" | "updown";
   spot?: number;
   target?: number;

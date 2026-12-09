@@ -27,6 +27,7 @@ import {
 } from "@/lib/admin-deploy";
 import swapDeploy from "@/lib/swap-deploy.json";
 import { HELPER_STORE, RESERVE_STORE, SAFE_STORE, SWAP_POOL_ID, SWAP_ROUTER } from "@/lib/swap-route";
+import { Hip4Admin } from "@/components/hip4-admin";
 
 export const Route = createFileRoute("/admin/deploy")({
   head: () => ({
@@ -1022,6 +1023,17 @@ function DeployPage() {
           {roundsAddr ? <p className="mt-2 break-all text-sm text-fg">Rounds {roundsAddr}</p> : null}
           {twapAddr ? <p className="mt-1 break-all text-sm text-fg">TWAP source {twapAddr}</p> : null}
         </section>
+
+        <Hip4Admin
+          account={account}
+          canSign={Boolean(account) && ownerOk && onMainnet && !busy && Boolean(exchange)}
+          busy={busy}
+          exchange={exchange}
+          send={async (label, to, data) => {
+            if (!account) return null;
+            return run(label, () => wallet().sendTransaction({ to, data, account: account as Address, chain: elysium }));
+          }}
+        />
 
         {busy ? <p className="mt-4 text-sm text-fg">Waiting for {busy}…</p> : null}
         {note ? <p className="mt-2 text-sm text-up">{note}</p> : null}

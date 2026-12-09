@@ -20,6 +20,7 @@ import { Route as ProRouteImport } from './routes/pro'
 import { Route as RoundsRouteImport } from './routes/rounds'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AdminDeployRouteImport } from './routes/admin.deploy'
+import { Route as ApiHip4RouteImport } from './routes/api.hip4'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
 import { Route as CallIdRouteImport } from './routes/call.$id'
 import { Route as MarketIdRouteImport } from './routes/market.$id'
@@ -80,6 +81,11 @@ const AdminDeployRoute = AdminDeployRouteImport.update({
   path: '/admin/deploy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiHip4Route = ApiHip4RouteImport.update({
+  id: '/api/hip4',
+  path: '/api/hip4',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CSlugRoute = CSlugRouteImport.update({
   id: '/c/$slug',
   path: '/c/$slug',
@@ -113,6 +119,7 @@ export interface FileRoutesByFullPath {
   '/rounds': typeof RoundsRoute
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
+  '/api/hip4': typeof ApiHip4Route
   '/c/$slug': typeof CSlugRoute
   '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByTo {
   '/rounds': typeof RoundsRoute
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
+  '/api/hip4': typeof ApiHip4Route
   '/c/$slug': typeof CSlugRoute
   '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/rounds': typeof RoundsRoute
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
+  '/api/hip4': typeof ApiHip4Route
   '/c/$slug': typeof CSlugRoute
   '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/rounds'
     | '/terms'
     | '/admin/deploy'
+    | '/api/hip4'
     | '/c/$slug'
     | '/call/$id'
     | '/market/$id'
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
     | '/rounds'
     | '/terms'
     | '/admin/deploy'
+    | '/api/hip4'
     | '/c/$slug'
     | '/call/$id'
     | '/market/$id'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/rounds'
     | '/terms'
     | '/admin/deploy'
+    | '/api/hip4'
     | '/c/$slug'
     | '/call/$id'
     | '/market/$id'
@@ -219,6 +231,7 @@ export interface RootRouteChildren {
   RoundsRoute: typeof RoundsRoute
   TermsRoute: typeof TermsRoute
   AdminDeployRoute: typeof AdminDeployRoute
+  ApiHip4Route: typeof ApiHip4Route
   CSlugRoute: typeof CSlugRoute
   CallIdRoute: typeof CallIdRoute
   MarketIdRoute: typeof MarketIdRoute
@@ -304,6 +317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminDeployRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/hip4': {
+      id: '/api/hip4'
+      path: '/api/hip4'
+      fullPath: '/api/hip4'
+      preLoaderRoute: typeof ApiHip4RouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/c/$slug': {
       id: '/c/$slug'
       path: '/c/$slug'
@@ -347,6 +367,7 @@ const rootRouteChildren: RootRouteChildren = {
   RoundsRoute: RoundsRoute,
   TermsRoute: TermsRoute,
   AdminDeployRoute: AdminDeployRoute,
+  ApiHip4Route: ApiHip4Route,
   CSlugRoute: CSlugRoute,
   CallIdRoute: CallIdRoute,
   MarketIdRoute: MarketIdRoute,
