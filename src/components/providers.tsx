@@ -6,9 +6,18 @@ import { WagmiProvider } from "wagmi";
 import { privyAppId, privyConfig, privyEnabled } from "@/lib/privy";
 import { privyWagmiConfig } from "@/lib/wagmi-privy";
 import { wagmiConfig } from "@/lib/wagmi";
+import { hashQueryKey } from "@/lib/query-key";
+
+function createQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { queryKeyHashFn: hashQueryKey },
+    },
+  });
+}
 
 export function Providers({ children }: { children: ReactNode }) {
-  const [client] = useState(() => new QueryClient());
+  const [client] = useState(createQueryClient);
   if (!privyEnabled) {
     return (
       <WagmiProvider config={wagmiConfig}>

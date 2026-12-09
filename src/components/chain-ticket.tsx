@@ -9,6 +9,7 @@ import { minAfterSlippage } from "@/lib/outcome-side";
 import { exchangeAbi } from "@/lib/exchange-abi";
 import { useConnectDialog } from "@/lib/connect";
 import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
+import { hashQueryKey } from "@/lib/query-key";
 import {
   DEFAULT_SWAP_FEE_BPS,
   HELPER_STORE,
@@ -241,7 +242,7 @@ export function ChainTicket({
     await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
     await queryClient.invalidateQueries({
       predicate: (query) => {
-        const key = JSON.stringify(query.queryKey);
+        const key = hashQueryKey(query.queryKey);
         return key.includes("allowance") || key.includes("balanceOf");
       },
     });
@@ -520,7 +521,7 @@ export function RedeemButton({ marketId }: { marketId: number }) {
       }
       await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
       await queryClient.invalidateQueries({
-        predicate: (query) => JSON.stringify(query.queryKey).includes("balanceOf"),
+        predicate: (query) => hashQueryKey(query.queryKey).includes("balanceOf"),
       });
       toastTx(pending, "Redeemed", hash, true);
     } catch (err) {
