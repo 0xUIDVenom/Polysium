@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Bookmark, ChevronLeft, ChevronRight, Flame, Search } from "lucide-react";
-import type { Market } from "@/lib/markets";
-import { compactUsd } from "@/lib/markets";
+import { categoryLabel, compactUsd, type Market } from "@/lib/markets";
 import { AssetIcon } from "@/components/asset-icon";
 import { PriceChart } from "@/components/price-chart";
 import { useCatalog } from "@/lib/catalog";
 import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
-import { categoryOpen, isHypeMarket } from "@/config/tiers";
+import { categoryOpen, isHypeMarket, isKntqMarket } from "@/config/tiers";
 
 const savedKey = "polysium-saved";
 
@@ -46,7 +45,10 @@ export function DenseCard({ market }: { market: Market }) {
       <button onClick={open} className="text-left">
         <div className="flex min-w-0 items-start gap-2">
           <AssetIcon market={market} className="size-8" />
-          <span className="min-w-0 flex-1 line-clamp-2 text-[13px] leading-snug font-semibold">{market.title}</span>
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-2 text-[13px] leading-snug font-semibold">{market.title}</span>
+            {isKntqMarket(market) ? <span className="mt-1 block text-xs text-muted">KNTQ · Elysium</span> : null}
+          </span>
           {layout === "updown" ? <Gauge value={market.outcomes[0]?.price ?? 50} /> : null}
         </div>
       </button>
@@ -108,6 +110,7 @@ export function HomeBoard() {
   const catalog = useCatalog();
   const markets = catalog.markets.filter((market) => {
     if (isHypeMarket(market)) return categoryOpen("hype");
+    if (isKntqMarket(market)) return true;
     if (market.category === "crypto" || market.category === "sports") return categoryOpen(market.category);
     return false;
   });
@@ -237,7 +240,7 @@ function Featured({
   const nav = useNavigate();
   return (
     <section className="rounded-xl border border-line bg-surface p-4">
-      <p className="text-xs text-muted capitalize">{market.category} · {market.tag}</p>
+      <p className="text-xs text-muted">{isKntqMarket(market) ? "KNTQ · Elysium" : `${categoryLabel(market.category)} · ${market.tag}`}</p>
       <div className="mt-2 grid gap-4 lg:grid-cols-2">
         <div>
           <button onClick={() => void nav({ to: "/market/$id", params: { id: market.id } })} className="text-left text-2xl font-semibold tracking-tight">

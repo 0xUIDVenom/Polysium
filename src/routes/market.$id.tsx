@@ -105,7 +105,7 @@ function MarketBody({ id }: { id: string }) {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-12">
       <article className="lg:col-span-8">
-        <p className="text-xs text-muted capitalize">{categoryLabel(market.category)} · {market.tag}</p>
+        <p className="text-xs text-muted">{market.tag === "KNTQ" ? "KNTQ · Elysium" : `${categoryLabel(market.category)} · ${market.tag}`}</p>
         <div className="mt-2 flex items-start gap-3">
           <AssetIcon market={market} className="size-10" />
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{market.title}</h1>

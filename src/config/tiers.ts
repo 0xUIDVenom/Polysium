@@ -22,6 +22,10 @@ export function isHypeMarket(market: { id: string; title: string; tag: string })
   return market.tag === "HYPE" || market.id.toLowerCase().includes("hype") || /\bHYPE\b/.test(market.title);
 }
 
+export function isKntqMarket(market: { id: string; title: string; tag: string; category?: string }) {
+  return market.tag === "KNTQ" || market.category === "elysium" || market.id.toLowerCase().includes("kntq") || /\bKNTQ\b/.test(market.title);
+}
+
 export function tierForSlug(slug: string): Tier | null {
   if (slug === "hype") return TIERS[0] ?? null;
   return TIERS.find((tier) => tier.filters.includes(slug)) ?? null;
