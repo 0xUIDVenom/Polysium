@@ -3,8 +3,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, keccak256, toBytes, toHex } from "viem";
 import { Shell } from "@/components/shell";
 import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
-import { HYPE_USDC_POOL, POOL_MANAGER } from "@/lib/elysium-dex";
+import { AERO_HYPE_USDC, RAMSES_HYPE_USDC } from "@/lib/elysium-dex";
 import roundsArtifact from "@/lib/rounds-deploy.json";
+import signedArtifact from "@/lib/signed-deploy.json";
+import twapArtifact from "@/lib/twap-deploy.json";
 import {
   LAUNCH_CHAIN_ID,
   LAUNCH_OWNER,
@@ -158,9 +160,12 @@ function DeployPage() {
   const [kntqIds, setKntqIds] = useState<Record<string, string>>({});
   const [kntqAllowance, setKntqAllowance] = useState<bigint | null>(null);
   const [roundsAddr, setRoundsAddr] = useState("");
+  const [twapAddr, setTwapAddr] = useState("");
+  const [signedAddr, setSignedAddr] = useState("");
   const [roundWallet, setRoundWallet] = useState("");
   const [roundGlobal, setRoundGlobal] = useState("");
   const [roundMin, setRoundMin] = useState("");
+  const [roundDeviation, setRoundDeviation] = useState("");
   const hypeId = keccak256(toBytes("HYPE"));
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
@@ -573,14 +578,15 @@ function DeployPage() {
     }
   }
 
-  const roundCaps = /^[0-9]+$/.test(roundWallet) && /^[0-9]+$/.test(roundGlobal) && /^[0-9]+$/.test(roundMin) && BigInt(roundWallet || "0") > 0n && BigInt(roundGlobal || "0") >= BigInt(roundWallet || "0") && BigInt(roundMin || "0") > 0n;
+  const deviationOk = /^[0-9]+$/.test(roundDeviation) && Number(roundDeviation) >= 1 && Number(roundDeviation) <= 200;
+  const roundCaps = /^[0-9]+$/.test(roundWallet) && /^[0-9]+$/.test(roundGlobal) && /^[0-9]+$/.test(roundMin) && deviationOk && BigInt(roundWallet || "0") > 0n && BigInt(roundGlobal || "0") >= BigInt(roundWallet || "0") && BigInt(roundMin || "0") > 0n;
 
   async function deployRounds() {
     const receipt = await run("Deploy rounds", () =>
       wallet().deployContract({
         abi: roundsArtifact.abi as Abi,
         bytecode: roundsArtifact.bytecode as `0x${string}`,
-        args: [LAUNCH_USDC, POOL_MANAGER],
+        args: [LAUNCH_USDC],
         chain: elysium,
         account: account as Address,
       }),
@@ -588,14 +594,51 @@ function DeployPage() {
     if (receipt?.contractAddress) setRoundsAddr(receipt.contractAddress);
   }
 
+  async function deployTwap() {
+    const receipt = await run("Deploy TWAP source", () =>
+      wallet().deployContract({
+        abi: twapArtifact.abi as Abi,
+        bytecode: twapArtifact.bytecode as `0x${string}`,
+        args: [],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt?.contractAddress) setTwapAddr(receipt.contractAddress);
+  }
+
+  async function deploySigned() {
+    const receipt = await run("Deploy signed source", () =>
+      wallet().deployContract({
+        abi: signedArtifact.abi as Abi,
+        bytecode: signedArtifact.bytecode as `0x${string}`,
+        args: [],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt?.contractAddress) setSignedAddr(receipt.contractAddress);
+  }
+
   async function addHypeAsset() {
-    if (!roundsAddr || !roundCaps) return;
+    if (!roundsAddr || !twapAddr || !roundCaps) return;
+    const fed = await run("Set HYPE pools", () =>
+      wallet().writeContract({
+        address: twapAddr as Address,
+        abi: twapArtifact.abi as Abi,
+        functionName: "setFeed",
+        args: [hypeId, RAMSES_HYPE_USDC, AERO_HYPE_USDC, true, 18, 6, Number(roundDeviation), BigInt(roundMin)],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!fed) return;
     await run("Add HYPE", () =>
       wallet().writeContract({
         address: roundsAddr as Address,
         abi: roundsArtifact.abi as Abi,
         functionName: "addAsset",
-        args: [hypeId, "HYPE", HYPE_USDC_POOL, true, 18, 0, "0x0000000000000000000000000000000000000000000000000000000000000000", 600, BigInt(roundWallet), BigInt(roundGlobal), BigInt(roundMin)],
+        args: [hypeId, "HYPE", twapAddr, 300, BigInt(roundWallet), BigInt(roundGlobal)],
         chain: elysium,
         account: account as Address,
       }),
@@ -853,22 +896,31 @@ function DeployPage() {
         <section className="mt-8 rounded-2xl border border-line p-4">
           <h2 className="text-lg font-semibold text-fg">5-minute rounds</h2>
           <p className="mt-2 text-sm text-muted">
-            Caps and the minimum pool liquidity are required. Nothing is filled in. HYPE uses the verified 0.30% USDC pool. Other assets are added later from this page. See docs/ROUNDS-ASSETS.md.
+            HYPE is priced from the Ramses pool {RAMSES_HYPE_USDC.slice(0, 8)}… and the Aerodrome pool {AERO_HYPE_USDC.slice(0, 8)}…. Both already answer observe(). Caps, minimum liquidity, and the disagreement bound are required. Nothing is filled in. The signed source deploys with no keys and stays off.
           </p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label="Round wallet cap" hint="10000000 = $10" value={roundWallet} onChange={setRoundWallet} />
             <Field label="Round global cap" hint="2000000000 = $2,000" value={roundGlobal} onChange={setRoundGlobal} />
-            <Field label="Min pool liquidity" hint="raw active liquidity, required" value={roundMin} onChange={setRoundMin} />
+            <Field label="Min pool liquidity" hint="raw active liquidity on each pool" value={roundMin} onChange={setRoundMin} />
+            <Field label="Max disagreement, bps" hint="1 to 200. 50 is half a percent" value={roundDeviation} onChange={setRoundDeviation} />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Action disabled={!canSend || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
               Deploy rounds
             </Action>
-            <Action disabled={!canSend || !roundsAddr || !roundCaps} onClick={() => void addHypeAsset()}>
+            <Action disabled={!canSend || Boolean(twapAddr)} onClick={() => void deployTwap()}>
+              Deploy TWAP source
+            </Action>
+            <Action disabled={!canSend || Boolean(signedAddr)} onClick={() => void deploySigned()}>
+              Deploy signed source
+            </Action>
+            <Action disabled={!canSend || !roundsAddr || !twapAddr || !roundCaps} onClick={() => void addHypeAsset()}>
               Add HYPE rounds
             </Action>
           </div>
           {roundsAddr ? <p className="mt-2 break-all text-sm text-fg">Rounds {roundsAddr}</p> : null}
+          {twapAddr ? <p className="mt-1 break-all text-sm text-fg">TWAP source {twapAddr}</p> : null}
+          {signedAddr ? <p className="mt-1 break-all text-sm text-fg">Signed source {signedAddr}, disabled, no signers</p> : null}
         </section>
 
         {busy ? <p className="mt-4 text-sm text-fg">Waiting for {busy}…</p> : null}

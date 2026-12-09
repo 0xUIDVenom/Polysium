@@ -15,6 +15,8 @@ Checked against `https://rpc.elysium.kinetiq.xyz` on 9 Dec 2026. A row is listed
 | M10 | `0xB97b1A77C2039Addc78b594300C4f69EBBCbA3e2` | `0xc14ad6da01e39123631472a905943cadc2783afda6915724a543706c79d3212d` | HYPE | symbol M10, slot0 initialized | $8,291 | $1,362 |
 | MCAT | `0x729fD6d7dfB96ffFa3d6066cB2A53C2c23b9d792` | `0x05740290948d4fe3ca6a3b44b0eb7f8c251e3f63b30a04e6cc94dee07c0ed96b` | HYPE | symbol MCAT, slot0 initialized | $4,609 | $454 |
 
+HYPE rounds use two concentrated-liquidity WHYPE/USDC pools, not the Uniswap v4 pool above. Ramses `0xD329b88BA62483918c3F6c9421178345cF9EEBc2` and Aerodrome `0x97796D80b6A1db78632f7451196b04f307329EB6` both implement `observe()`. Their 5-minute ticks on 9 Dec 2026 were 235534 and 235533. KNTQ has Aerodrome pools that also implement `observe()`, but only one liquid pool is quoted in USDC, so KNTQ is not listed. Memecoins in the table below are research notes, not launch assets.
+
 WHYPE (`0xba876237b0f021a6c6d852d6c26e107997cc5e81`) is wrapped HYPE, not a separate asset. Plumb publishes ETH, BTC, HYPE and USDC only. HYPE `latestRoundData` was last updated 5 Dec 2026, about 3.8 days before this check, so it is not used to settle 5-minute rounds. HyperCore precompile `0x800` has no code.
 
 Several other contracts also use the symbol BLOB. Only the address above was checked. Dexscreener's dollar figures can be wrong. The owner should read `extsload` liquidity again before adding a thin asset, and should set a lower wallet cap when the pool is under about $50,000.

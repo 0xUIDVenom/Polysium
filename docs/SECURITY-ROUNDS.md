@@ -1,29 +1,56 @@
 # Security notes for the auditor
 
-These contracts are not audited. The owner deploys them from `/admin/deploy` and signs every transaction.
+These contracts are not audited. The owner deploys them from `/admin/deploy` and signs every transaction. Nothing in this branch is deployed.
 
-## What was verified on 9 Dec 2026
+## No usable oracle on chain 99901
 
-- Uniswap v4 PoolManager `0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1` has code. The hookless HYPE/USDC 0.30% pool id `0xb3032695ffb0a66e6342876dd2386835471466cb2bb70f341947d98a69e265cc` matches the pool key. A quoter call returned 58.803725 USDC for 1 HYPE and 5859.40 USDC for 100 HYPE.
-- Plumb HYPE/USD `0x57A7884425461c809B2a65eD05f8564b5c481F2f` has code, but `updatedAt` was 5 Dec 2026. ETH, BTC and USDC on the same system were similarly stale. The HyperCore precompile `0x800` has no code. Rounds do not read Plumb.
+Checked on 9 Dec 2026:
 
-## Price
+- HyperCore precompile `0x0000000000000000000000000000000000000807` returns `0x`.
+- Precompilisium `0x080790fa5D297F2B619EC09d5E73E4fE081e0807` reverts with Stale.
+- Plumb HYPE/USD `0x57A7884425461c809B2a65eD05f8564b5c481F2f` last updated 5 Dec 2026, about 3.8 days earlier.
+- Pyth, Stork, RedStone and Chainlink have no code on this chain.
 
-`Rounds` samples `sqrtPriceX96` from PoolManager storage and keeps a 32-point ring. The settlement price is the time-weighted average over 5 to 10 minutes. A sample closer than 30 seconds is ignored. A gap above 2 minutes makes the window stale and the round refunds.
+Rounds do not read any of those.
 
-This is not a Uniswap v3 observation array. The HYPE/USDC pool is hookless, so v4 stores no TWAP. Anyone can push the spot price and `record()` it. A 30-second print does not replace the whole average. Holding the manipulated price for the full window does. The cost is the loss to arbitrage against the pool's liquidity. Thin pools are cheap to move. The contract refuses to settle when active liquidity is below the minimum stored for that asset. The owner should set a lower per-wallet cap on thin assets. See `docs/ROUNDS-ASSETS.md`.
+## Primary price: two pool averages
 
-KNTQ and MONTRA pools are not USDC pools. The first version prices an asset from a single pool's raw ratio scaled as if the quote were USDC. Do not add a KNTQ-quoted or HYPE-quoted asset until the pricer is told which quote token it is. HYPE, added as currency0 of the USDC pool, is the supported shape.
+`ClTwapSource` calls `observe()` on two concentrated-liquidity pools and converts the average tick to USD per token.
+
+HYPE, checked live:
+
+| Pool | Address | What it is | Cardinality | 5-minute tick |
+| --- | --- | --- | --- | --- |
+| Ramses | `0xD329b88BA62483918c3F6c9421178345cF9EEBc2` | WHYPE/USDC, token0 USDC, token1 WHYPE | 2000 | 235534 |
+| Aerodrome | `0x97796D80b6A1db78632f7451196b04f307329EB6` | Slipstream clone of `0x1642634c8cb1c9f1b84c9a1a08534f8c3f4e89f8` | 2400 | 235533 |
+
+The two averages differed by about one tick, which is about one basis point. `observe([0, 1800])` succeeded on Ramses, so the stored history already covers 30 minutes.
+
+If `observe` reverts, or either pool's active liquidity is below the owner-set minimum, or the two prices differ by more than the owner-set bound, `consult` returns false and the round refunds. The bound must be from 1 to 200 bps. It is typed on the admin page. 50 bps is the figure to consider. The check does not catch a move that shifts both pools together.
+
+`increaseObservationCardinalityNext(uint16)` exists on both pools and simulated cleanly. These two pools do not need a larger cardinality for a 5-minute window. For a new pool, the owner calls that function on each pool before listing the asset, with a cardinality large enough to cover the window plus the delay until someone settles. A failed `observe` refunds rather than using spot.
+
+## Fallback: signed prices, off by default
+
+`SignedPriceSource` deploys with `enabled = false`, threshold 0, and no signer keys. This repository does not generate or store a signer key. The owner can later add keys, set k, and enable it. A price then needs k distinct signatures over chain id, the source address, the asset id, the price, and the exact round timestamp. One signature cannot be counted twice. The source ignores signatures older than its max age (10 minutes, owner-capped at 30).
+
+## Betting tail
+
+Elysium produced 30 blocks in 3 seconds, and two consecutive blocks shared a timestamp. Closing "one timestamp unit" early is not one block. Bets revert once `block.timestamp + 60 seconds` reaches the round end. That is hundreds of blocks, and it is the observation tail: no bet lands while the window is finishing. Settlement still waits for the full 5 minutes and reads `observe` across that whole window.
+
+## KNTQ is not listed
+
+KNTQ `0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0` has Aerodrome pools whose `observe([0, 300])` succeeds. The liquid ones are not a pair of USDC pools: `0x4D5CCA6bF05aF4Fd6C59714B2F7CAa6DbFeeCA79` (KNTQ/USDC, spacing 200) and `0x5ecB73050f35D8bD67231512C3bef91ad0b3dcc7` (KNTQ/WHYPE, spacing 200). Two other KNTQ pools had zero liquidity. There is no second USDC average to compare, so KNTQ is not a launch asset. The owner can add it later from `/admin/deploy` once a second comparable pool exists. Memecoins are not listed.
 
 ## Money
 
-- Bets and the swap fee are USDC held by `Rounds`. There is no owner withdraw.
-- `donate` increases that asset's bonus. The bonus is added to the next pot that settles with both sides filled. A refund leaves the bonus in place.
-- A one-sided round refunds the only side. A stale window refunds both sides.
-- The keeper receives at most 0.05 USDC, and at most 1% of the pot, and only when the round settles to Up or Down. That payment is the keeper reward, not the swap fee.
-- Division dust stays in the contract. It is not swept to a wallet.
-- Each asset has its own wallet cap, global cap and pause. A global pause blocks new bets. Claims and settlement stay open.
+- Bets are USDC held by `Rounds`. There is no owner withdraw.
+- `donate` increases that asset's bonus. The bonus is added to the next pot that settles Up or Down. A refund leaves the bonus in place.
+- A one-sided round refunds. A source that returns false, or reverts, refunds.
+- The keeper receives at most 0.05 USDC and at most 1% of the pot, only when the round settles Up or Down.
+- Division dust stays in the contract.
+- Each asset has its own wallet cap, global cap, pause, and price source. A global pause blocks new bets. Claims and settlement stay open.
 
 ## Tests
 
-`RoundsAndSwapTest` covers the live-pool price conversion, a short spot spike, a full-window move, stale refunds, one-sided refunds, the keeper cap, the wallet cap, pause, and reentrancy on `transferFrom`. The HYPE-to-USDC swap is not in this branch.
+`RoundsAndSwapTest` covers a paid winner with the keeper cap, a one-sided refund, a stale-price refund, reentrancy on `transferFrom`, the wallet cap, pause, the 60-second close, two pools that agree, a 60-second spike that stays inside 50 bps, an 80-tick gap that refuses, an `observe` revert that refunds, and a signed source that stays off until the owner sets two keys and turns it on.

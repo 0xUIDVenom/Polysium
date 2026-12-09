@@ -53,26 +53,27 @@ function RoundsBody() {
 
   const n = Number(count.data ?? 0n);
   const left = 300 - (now % 300);
+  const betsOpen = left > 60;
 
   return (
     <div>
       <h1 className="text-3xl font-semibold">5-minute rounds</h1>
       <p className="mt-2 max-w-xl text-sm text-muted">
-        Up wins when the 5-minute average at the end is at least the average at the start. A one-sided round refunds. A stale average refunds. Next boundary in {left}s.
+        Up wins when the 5-minute average at the end is at least the average at the start. The two HYPE pools must agree. A one-sided round refunds. A stale average refunds. Bets close for the last 60 seconds. Next boundary in {left}s.
       </p>
       {count.isPending ? <div className="mt-6 h-32 animate-pulse rounded-xl bg-surface" /> : null}
       {count.isError ? <p className="mt-6 text-sm text-down">Round data is unavailable.</p> : null}
       {n === 0 && !count.isPending ? <p className="mt-6 text-sm text-muted">No assets have been added.</p> : null}
       <div className="mt-6 grid gap-3 md:grid-cols-2">
         {Array.from({ length: n }, (_, index) => (
-          <AssetCard key={index} index={index} clientReady={Boolean(client)} />
+          <AssetCard key={index} index={index} betsOpen={betsOpen} clientReady={Boolean(client)} />
         ))}
       </div>
     </div>
   );
 }
 
-function AssetCard({ index }: { index: number; clientReady: boolean }) {
+function AssetCard({ index, betsOpen }: { index: number; betsOpen: boolean; clientReady: boolean }) {
   const { address, isConnected, chainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
@@ -118,7 +119,7 @@ function AssetCard({ index }: { index: number; clientReady: boolean }) {
   const row = asset.data;
   const pot = round.data;
 
-  async function send(functionName: "bet" | "claim" | "settle" | "record", args: readonly [unknown, ...unknown[]]) {
+  async function send(functionName: "bet" | "claim" | "settle", args: readonly [unknown, ...unknown[]]) {
     if (!roundsAddress || !address || !client) {
       setConnectOpen(true);
       return;
@@ -148,8 +149,9 @@ function AssetCard({ index }: { index: number; clientReady: boolean }) {
   }
 
   const symbol = row ? String(row[0]) : "…";
-  const paused = row ? Boolean(row[11]) : false;
-  const price = twap.data && twap.data[0] ? `$${Number(formatUnits(twap.data[1], 18)).toFixed(4)}` : "Average unavailable";
+  const paused = row ? Boolean(row[6]) : false;
+  const price = twap.data && twap.data[0] ? `$${Number(formatUnits(twap.data[1], 18)).toFixed(2)}` : "Average unavailable";
+  const previous = start.data != null && start.data >= 300n ? start.data - 300n : undefined;
   const up = pot ? formatUnits(pot[1], 6) : "0";
   const down = pot ? formatUnits(pot[2], 6) : "0";
 
@@ -159,7 +161,7 @@ function AssetCard({ index }: { index: number; clientReady: boolean }) {
         <h2 className="text-xl font-semibold">{symbol}</h2>
         <span className="text-xs text-muted">{paused ? "Paused" : "Open"}</span>
       </div>
-      <p className="mt-2 text-sm text-muted">10-minute average {price}</p>
+      <p className="mt-2 text-sm text-muted">5-minute average {price}</p>
       <p className="mt-1 text-sm text-fg">Up pool {up} USDC · Down pool {down} USDC</p>
       <input
         value={amount}
@@ -169,15 +171,15 @@ function AssetCard({ index }: { index: number; clientReady: boolean }) {
       />
       <div className="mt-3 flex gap-2">
         <button
-          disabled={busy || !parsed.ok || !assetId || paused}
-          onClick={() => void send("bet", [assetId, true, parsed.ok ? parsed.units : 0n])}
+          disabled={busy || !parsed.ok || !assetId || paused || !betsOpen}
+          onClick={() => void send("bet", [assetId, true, parsed.ok ? parsed.units : 0n, "0x"])}
           className="h-11 flex-1 rounded-lg bg-yes text-sm font-semibold text-yes-fg disabled:opacity-40"
         >
           Up
         </button>
         <button
-          disabled={busy || !parsed.ok || !assetId || paused}
-          onClick={() => void send("bet", [assetId, false, parsed.ok ? parsed.units : 0n])}
+          disabled={busy || !parsed.ok || !assetId || paused || !betsOpen}
+          onClick={() => void send("bet", [assetId, false, parsed.ok ? parsed.units : 0n, "0x"])}
           className="h-11 flex-1 rounded-lg bg-no text-sm font-semibold text-no-fg disabled:opacity-40"
         >
           Down
@@ -185,18 +187,18 @@ function AssetCard({ index }: { index: number; clientReady: boolean }) {
       </div>
       <div className="mt-3 flex gap-2">
         <button
-          disabled={busy || !assetId || start.data == null}
-          onClick={() => start.data != null && void send("settle", [assetId, start.data])}
+          disabled={busy || !assetId || previous == null}
+          onClick={() => previous != null && void send("settle", [assetId, previous, "0x"])}
           className="h-11 flex-1 rounded-lg border border-line text-sm font-semibold disabled:opacity-40"
         >
-          Settle
+          Settle previous
         </button>
         <button
-          disabled={busy || !assetId || start.data == null}
-          onClick={() => start.data != null && void send("claim", [assetId, start.data])}
+          disabled={busy || !assetId || previous == null}
+          onClick={() => previous != null && void send("claim", [assetId, previous])}
           className="h-11 flex-1 rounded-lg bg-primary text-sm font-semibold text-primary-ink disabled:opacity-40"
         >
-          Claim
+          Claim previous
         </button>
       </div>
       {quoteAddress ? null : <p className="mt-2 text-xs text-muted">USDC address is not configured.</p>}
