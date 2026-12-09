@@ -20,19 +20,19 @@ export function TierBar() {
 
   return (
     <div className="border-t border-line bg-bg">
-      <div className="mx-auto hidden h-11 max-w-7xl items-center gap-3 px-4 text-xs sm:flex">
+      <div className="mx-auto hidden h-11 max-w-7xl items-center gap-3 px-4 text-xs md:flex">
         <p className="shrink-0 font-semibold text-fg">Tier {current?.id} · {current?.name}{hypeLive ? " live" : ""}</p>
         <Track pct={progress?.pct ?? 0} text={valuetext(stats, next, progress)} loading={query.isPending} />
         <p className="min-w-0 truncate text-muted">{label(stats, next, query.isPending)}</p>
         <p className="shrink-0 text-faint">{vaultLive ? "Vault fees: live read is not wired" : "Vault fees: coming later"}</p>
         <button className="ml-auto min-h-11 shrink-0 px-2 font-semibold text-glow" onClick={() => setOpen(true)}>How tiers work</button>
       </div>
-      <button className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-xs sm:hidden" onClick={() => setOpen(true)}>
-        <span className="shrink-0 font-semibold">Tier {current?.id}{hypeLive ? " · HYPE live" : ""}</span>
+      <button className="flex h-11 w-full items-center gap-2 overflow-hidden px-4 text-left text-xs md:hidden" onClick={() => setOpen(true)}>
+        <span className="shrink-0 font-semibold whitespace-nowrap">Tier {current?.id}{hypeLive ? " · HYPE live" : ""}</span>
         <Track pct={progress?.pct ?? 0} text={valuetext(stats, next, progress)} loading={query.isPending} />
-        <span className="shrink-0 tabular-nums text-muted">{query.isPending ? "" : progress ? `${Math.round(progress.pct)}%` : "—"}</span>
+        <span className="min-w-0 flex-1 truncate text-muted">{hypeNote || (query.isPending ? "" : progress ? `${Math.round(progress.pct)}%` : "—")}</span>
       </button>
-      {hypeNote ? <p className="mx-auto max-w-7xl px-4 pb-2 text-xs text-muted">{hypeNote}</p> : null}
+      {hypeNote ? <p className="mx-auto hidden max-w-7xl px-4 pb-2 text-xs text-muted md:block">{hypeNote}</p> : null}
       {open ? <Sheet onClose={() => setOpen(false)} stats={stats} pending={query.isPending} onRetry={() => void query.refetch()} /> : null}
     </div>
   );

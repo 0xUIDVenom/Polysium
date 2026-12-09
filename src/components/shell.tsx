@@ -44,6 +44,7 @@ function Frame({ children }: { children: ReactNode }) {
   const setConnectOpen = useConnectDialog((s) => s.setOpen);
   const [q, setQ] = useState("");
   const [nav, setNav] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [more, setMore] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const hits = useMemo(() => catalog.search(q), [catalog, q]);
@@ -63,12 +64,22 @@ function Frame({ children }: { children: ReactNode }) {
   const wrongNetwork = isConnected && chainId !== activeChain.id;
   const explorer = activeChain.blockExplorers.default.url;
   const searchRef = useRef<HTMLInputElement>(null);
+  const mobileSearchRef = useRef<HTMLInputElement>(null);
+  function focusSearch() {
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
+    if (!mobile) {
+      searchRef.current?.focus();
+      return;
+    }
+    setSearchOpen(true);
+    window.setTimeout(() => mobileSearchRef.current?.focus(), 0);
+  }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (event.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA") {
         event.preventDefault();
-        searchRef.current?.focus();
+        focusSearch();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -77,12 +88,13 @@ function Frame({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-bg text-fg pb-16 md:pb-0">
-      <header className="sticky top-0 z-40 border-b border-line bg-bg/95 backdrop-blur">
+      <header className="contents md:sticky md:top-0 md:z-40 md:block md:border-b md:border-line md:bg-bg/95 md:backdrop-blur">
         <div className="border-b border-line">
           <div className="mx-auto flex min-w-0 max-w-7xl items-center overflow-hidden px-4 py-1.5">
             <LaunchMarks token />
           </div>
         </div>
+        <div className="sticky top-0 z-40 border-b border-line bg-bg/95 backdrop-blur md:static md:z-auto md:border-b-0 md:bg-transparent md:backdrop-blur-none">
         <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-4 sm:gap-3">
           <button
             className="grid size-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg md:hidden"
@@ -184,7 +196,50 @@ function Frame({ children }: { children: ReactNode }) {
             </Link>
           </div>
         </div>
+        {nav ? (
+          <div className="max-h-[70vh] space-y-1 overflow-y-auto border-t border-line px-4 py-3 md:hidden">
+            <Link to="/" className="block rounded-xl px-3 py-3 text-sm font-semibold" onClick={() => setNav(false)}>
+              Markets
+            </Link>
+            <Link to="/invest" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
+              Perps · soon
+            </Link>
+            <Link to="/portfolio" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
+              Portfolio
+            </Link>
+            <Link to="/docs" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
+              Docs
+            </Link>
+            <Link to="/pro" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
+              Pro
+            </Link>
+            <Link to="/combos" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
+              Combos
+            </Link>
+            {CATEGORIES.map((c) => (
+              <Link
+                key={c.slug}
+                to={c.slug === "trending" ? "/" : "/c/$slug"}
+                params={c.slug === "trending" ? undefined : { slug: c.slug }}
+                className="block rounded-xl px-3 py-3 text-sm text-muted"
+                onClick={() => setNav(false)}
+              >
+                {c.label}
+              </Link>
+            ))}
+          </div>
+        ) : null}
+        </div>
         <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4">
+          <button
+            type="button"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-muted md:hidden"
+            aria-label={searchOpen ? "Close search" : "Search markets"}
+            aria-expanded={searchOpen}
+            onClick={() => setSearchOpen((open) => !open)}
+          >
+            {searchOpen ? <X className="size-4" /> : <Search className="size-4" />}
+          </button>
           <div className="flex w-max items-center gap-1 pr-6">
             <Link to="/" className={`shrink-0 px-2 py-2 text-sm ${path === "/" ? "nav-underline font-semibold" : "text-muted"}`}>Trending</Link>
             <Link to="/combos" className="shrink-0 px-2 py-2 text-sm text-muted">Combos</Link>
@@ -241,50 +296,20 @@ function Frame({ children }: { children: ReactNode }) {
             </div>
           </div>
         </div>
-        <div className="border-t border-line px-4 md:hidden">
-          <div className="relative py-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search markets"
-              suppressHydrationWarning
-              className="h-10 w-full rounded-xl border border-line bg-surface pr-4 pl-10 text-sm outline-none"
-            />
-          </div>
-          {q && hits.length > 0 ? <Hits hits={hits} onPick={() => setQ("")} /> : null}
-        </div>
-        {nav ? (
-          <div className="max-h-[70vh] space-y-1 overflow-y-auto border-t border-line px-4 py-3 md:hidden">
-            <Link to="/" className="block rounded-xl px-3 py-3 text-sm font-semibold" onClick={() => setNav(false)}>
-              Markets
-            </Link>
-            <Link to="/invest" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
-              Perps · soon
-            </Link>
-            <Link to="/portfolio" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
-              Portfolio
-            </Link>
-            <Link to="/docs" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
-              Docs
-            </Link>
-            <Link to="/pro" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
-              Pro
-            </Link>
-            <Link to="/combos" className="block rounded-xl px-3 py-3 text-sm" onClick={() => setNav(false)}>
-              Combos
-            </Link>
-            {CATEGORIES.map((c) => (
-              <Link
-                key={c.slug}
-                to={c.slug === "trending" ? "/" : "/c/$slug"}
-                params={c.slug === "trending" ? undefined : { slug: c.slug }}
-                className="block rounded-xl px-3 py-3 text-sm text-muted"
-                onClick={() => setNav(false)}
-              >
-                {c.label}
-              </Link>
-            ))}
+        {searchOpen ? (
+          <div className="px-4 pb-2 md:hidden">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" />
+              <input
+                ref={mobileSearchRef}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search markets"
+                suppressHydrationWarning
+                className="h-10 w-full scroll-mt-16 rounded-xl border border-line bg-surface pr-4 pl-10 text-sm outline-none"
+              />
+            </div>
+            {q && hits.length > 0 ? <Hits hits={hits} onPick={() => setQ("")} /> : null}
           </div>
         ) : null}
         <TierBar />
@@ -292,7 +317,7 @@ function Frame({ children }: { children: ReactNode }) {
       <main className="mx-auto min-w-0 max-w-7xl px-4 py-4 pb-20">{children}</main>
       <nav className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Mobile">
         <Link to="/" className="grid place-items-center text-xs font-semibold text-muted">Home</Link>
-        <button className="text-xs font-semibold text-muted" onClick={() => searchRef.current?.focus()}>Search</button>
+        <button className="text-xs font-semibold text-muted" onClick={() => focusSearch()}>Search</button>
         <Link to="/feed" className="grid place-items-center text-xs font-semibold text-muted">Feed</Link>
         <Link to="/leaderboard" className="grid place-items-center text-xs font-semibold text-muted">Board</Link>
         <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
