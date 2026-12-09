@@ -10,6 +10,9 @@ import { exchangeAbi } from "@/lib/exchange-abi";
 import { useConnectDialog } from "@/lib/connect";
 import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
 import { hashQueryKey } from "@/lib/query-key";
+import { centsFromFill, formatUnitsTrim, formatUsd, shortWallet } from "@/lib/trade-format";
+import { settleTrade, tradeSuccessCopy, type TradeFill } from "@/lib/trade-feedback";
+import { publishOwnTrade } from "@/lib/recent-trades";
 import {
   DEFAULT_SWAP_FEE_BPS,
   HELPER_STORE,
@@ -74,6 +77,11 @@ export function ChainTicket({
   const [slippage, setSlippage] = useState("3");
   const [hypeSlippage, setHypeSlippage] = useState("0.5");
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "wallet" | "confirming" | "done">("idle");
+  const [doneLabel, setDoneLabel] = useState("");
+  const [notice, setNotice] = useState<{ title: string; detail: string; url: string } | null>(null);
+  const [positionShares, setPositionShares] = useState<bigint | null>(null);
+  const [balanceOverride, setBalanceOverride] = useState<bigint | null>(null);
   const [savedHelper, setSavedHelper] = useState<`0x${string}` | "">("");
   const [awaitingBuy, setAwaitingBuy] = useState(false);
   const binary = market.outcomes.length === 2;
@@ -118,6 +126,22 @@ export function ChainTicket({
   useEffect(() => {
     setAwaitingBuy(false);
   }, [amount, outcome?.id]);
+  useEffect(() => {
+    setPositionShares(null);
+  }, [outcome?.shares, outcome?.id]);
+  useEffect(() => {
+    setBalanceOverride(null);
+  }, [balance.data]);
+  useEffect(() => {
+    if (phase !== "done") return;
+    const id = window.setTimeout(() => setPhase("idle"), 2500);
+    return () => window.clearTimeout(id);
+  }, [phase]);
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), 12000);
+    return () => window.clearTimeout(id);
+  }, [notice]);
   const helperAddress = swapHelperAddress || savedHelper;
   const routeLive = activeChain.id === 99901 && quoteAddress.toLowerCase() === SWAP_USDC.toLowerCase();
   const native = useBalance({
@@ -133,7 +157,8 @@ export function ChainTicket({
   });
   const feeBps = feeRead.data == null ? DEFAULT_SWAP_FEE_BPS : BigInt(feeRead.data);
   const gross = units != null ? grossForInvestment(units, feeBps) : undefined;
-  const overBalance = tab === "buy" && units != null && balance.data != null && units > balance.data;
+  const spendable = balanceOverride ?? balance.data;
+  const overBalance = tab === "buy" && units != null && spendable != null && units > spendable;
   const swapWanted = tab === "buy" && overBalance && routeLive && !closed;
   const hypeQuote = useReadContract({
     address: SWAP_QUOTER,
@@ -165,8 +190,10 @@ export function ChainTicket({
   });
 
   const held = outcome?.shares ?? 0n;
+  const shownShares = positionShares ?? held;
+  const shownBalance = balanceOverride ?? balance.data;
   const needsApprove = tab === "buy" && units != null && (allowance.data == null || allowance.data < units) && !swapWanted;
-  const overShares = tab === "sell" && units != null && units > held;
+  const overShares = tab === "sell" && units != null && units > shownShares;
   const quotedHype = hypeQuote.data == null ? undefined : (hypeQuote.data as readonly bigint[])[0];
   const spotOut = spotQuote.data == null ? undefined : (spotQuote.data as readonly bigint[])[0];
   const hypeMax = quotedHype != null ? maxHypeIn(quotedHype, hypeSlippage) : undefined;
@@ -217,6 +244,7 @@ export function ChainTicket({
     value?: bigint,
   ) {
     if (!client) throw new Error("No RPC client.");
+    setPhase("wallet");
     const simulation = await client.simulateContract({
       address: addressTo,
       abi,
@@ -227,6 +255,7 @@ export function ChainTicket({
       chain: activeChain,
     } as never);
     const hash = await writeContractAsync(simulation.request);
+    setPhase("confirming");
     const receipt = await client.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") {
       const error = new Error("The transaction reverted.");
@@ -240,13 +269,57 @@ export function ChainTicket({
     await allowance.refetch();
     await balance.refetch();
     await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+    await queryClient.invalidateQueries({ queryKey: ["last-trades"] });
     await queryClient.invalidateQueries({
       predicate: (query) => {
         // Wagmi keys keep bigint args. JSON.stringify throws "Do not know how to serialize a BigInt".
         const key = hashQueryKey(query.queryKey);
-        return key.includes("allowance") || key.includes("balanceOf");
+        return key.includes("allowance") || key.includes("balanceOf") || key.includes("outcomeBoard");
       },
     });
+  }
+
+  function showSuccess(title: string, detail: string, hash: `0x${string}`, toastId: string | number) {
+    const url = txUrl(hash);
+    setNotice({ title, detail, url });
+    toast.success(title, {
+      id: toastId,
+      description: detail,
+      duration: 8000,
+      action: { label: "View", onClick: () => window.open(url, "_blank", "noopener") },
+    });
+  }
+
+  async function finishFill(fill: TradeFill, hash: `0x${string}`, toastId: string | number, label: string) {
+    const settled = await settleTrade(
+      "success",
+      () => {
+        const copy = tradeSuccessCopy(fill);
+        showSuccess(copy.title, copy.detail, hash, toastId);
+        setDoneLabel(label);
+        setPhase("done");
+        if (fill.kind === "buy" || fill.kind === "sell") {
+          setAmount("");
+          setPositionShares(fill.kind === "buy" ? held + fill.shares : held > fill.shares ? held - fill.shares : 0n);
+          if (spendable != null) setBalanceOverride(fill.kind === "buy" ? spendable - fill.quote : spendable + fill.quote);
+          if (address && market.onchainId != null) {
+            publishOwnTrade({
+              tx: hash,
+              marketId: String(market.onchainId),
+              wallet: shortWallet(address),
+              action: fill.kind === "buy" ? "Bought" : "Sold",
+              outcome: fill.outcome,
+              amount: formatUsd(fill.quote),
+              cents: centsFromFill(fill.quote, fill.shares),
+              url: txUrl(hash),
+            });
+          }
+        }
+        return copy;
+      },
+      () => refreshSpend(),
+    );
+    return settled.ok;
   }
 
   async function submit() {
@@ -261,6 +334,7 @@ export function ChainTicket({
     }
     if (!parsed.ok || overShares || (overBalance && !canSwap && !stepTwo)) return;
     setBusy(true);
+    setPhase("wallet");
     const pending = toast.loading(
       canSwap ? "Swapping HYPE to USDC" : needsApprove ? "Approving collateral" : tab === "buy" ? "Buying" : "Selling",
     );
@@ -270,14 +344,28 @@ export function ChainTicket({
         const deadline = BigInt(Math.floor(Date.now() / 1000) + 10 * 60);
         const hash = await send(helperAddress, hypeSwapAbi, "swap", [gross, deadline], hypeMax);
         setAwaitingBuy(true);
-        await refreshSpend();
-        toastTx(pending, "USDC is in your wallet. Approve if needed, then buy.", hash, true);
+        await settleTrade(
+          "success",
+          () => {
+            showSuccess("USDC is in your wallet", "Approve if needed, then buy.", hash, pending);
+            setDoneLabel("USDC ready");
+            setPhase("done");
+          },
+          () => refreshSpend(),
+        );
         return;
       }
       if (tab === "buy" && needsApprove) {
         const hash = await send(quoteAddress, erc20Abi, "approve", [exchangeAddress, parsed.units]);
-        await refreshSpend();
-        toastTx(pending, `Approved ${amount} ${COLLATERAL_SYMBOL}. Click Buy to place the order.`, hash, true);
+        await settleTrade(
+          "success",
+          () => {
+            showSuccess(`Approved ${amount} ${COLLATERAL_SYMBOL}`, "Click Buy to place the order.", hash, pending);
+            setDoneLabel("Approved");
+            setPhase("done");
+          },
+          () => refreshSpend(),
+        );
         return;
       }
       if (tab === "buy") {
@@ -293,9 +381,8 @@ export function ChainTicket({
           parsed.units,
           minAfterSlippage(shares, slippage),
         ]);
-        await refreshSpend();
         setAwaitingBuy(false);
-        toastTx(pending, "Bought", hash, true);
+        await finishFill({ kind: "buy", outcome: outcome.name, shares, quote: parsed.units }, hash, pending, "Bought");
       } else {
         const row = (await client!.readContract({
           address: exchangeAddress,
@@ -309,10 +396,10 @@ export function ChainTicket({
           parsed.units,
           minAfterSlippage(row[2], slippage),
         ]);
-        await refreshSpend();
-        toastTx(pending, "Sold", hash, true);
+        await finishFill({ kind: "sell", outcome: outcome.name, shares: parsed.units, quote: row[2] }, hash, pending, "Sold");
       }
     } catch (err) {
+      setPhase("idle");
       const hash = (err as { hash?: string }).hash;
       const message = explainTxError(err);
       if (hash) toastTx(pending, message, hash as `0x${string}`, false);
@@ -338,9 +425,7 @@ export function ChainTicket({
       : "Settled"
     : !isConnected
       ? "Connect wallet"
-      : busy
-        ? "Confirm in wallet"
-        : canSwap
+      : canSwap
           ? "1. Swap HYPE to USDC"
           : (swapWanted || awaitingBuy) && !helperAddress
             ? "Helper not deployed"
@@ -353,6 +438,7 @@ export function ChainTicket({
               : tab === "buy"
                 ? "Buy"
                 : "Sell";
+  const actionLabel = phase === "wallet" ? "Confirm in wallet..." : phase === "confirming" ? "Confirming..." : phase === "done" ? doneLabel : label;
 
   return (
     <aside className="rounded-2xl border border-line bg-surface p-4 lg:sticky lg:top-24">
@@ -384,8 +470,12 @@ export function ChainTicket({
         aria-label="Amount"
         className="mt-1 h-12 w-full bg-transparent text-right text-3xl font-semibold outline-none tabular-nums"
       />
+      <p className="mt-2 text-right text-sm font-semibold text-fg">Your position: {formatUnitsTrim(shownShares, 6)} shares</p>
       <p className={`text-right text-xs ${amountMessage ? "text-down" : "text-faint"}`}>
-        {amountMessage ?? `You hold ${formatUnits(held, 6)} · implied ${Math.round(outcome?.price ?? 0)}¢`}
+        {amountMessage ??
+          (shownBalance != null
+            ? `Balance ${formatUsd(shownBalance)} · implied ${Math.round(outcome?.price ?? 0)}¢`
+            : `Implied ${Math.round(outcome?.price ?? 0)}¢`)}
       </p>
       <p className="mt-2 text-right text-xs text-muted">{quoteLine}</p>
       {swapWanted || awaitingBuy ? (
@@ -468,15 +558,27 @@ export function ChainTicket({
           </button>
         ))}
       </div>
+      {notice ? (
+        <div role="status" className="trade-pop mt-3 flex gap-3 rounded-xl border border-up/40 bg-up/10 p-3">
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-up text-lg text-yes-fg">✓</span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-fg">{notice.title}</p>
+            <p className="mt-1 text-xs text-muted">{notice.detail}</p>
+            <a href={notice.url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-glow">
+              View transaction
+            </a>
+          </div>
+        </div>
+      ) : null}
       <button
         disabled={busy || closed || (isConnected && (!parsed.ok || Boolean(amountMessage) || (swapWanted && !canSwap && !stepTwo)))}
         onClick={() => {
           if (!isConnected) setConnectOpen(true);
           else void submit();
         }}
-        className="mt-4 h-12 w-full rounded-lg bg-primary text-sm font-semibold text-primary-ink disabled:opacity-50"
+        className={`mt-4 h-12 w-full rounded-lg text-sm font-semibold text-primary-ink disabled:opacity-50 ${phase === "done" ? "bg-up" : "bg-primary"}`}
       >
-        {label}
+        {actionLabel}
       </button>
       <p className="mt-3 text-center text-xs text-faint">
         {swapWanted || awaitingBuy
@@ -487,7 +589,15 @@ export function ChainTicket({
   );
 }
 
-export function RedeemButton({ marketId }: { marketId: number }) {
+export function RedeemButton({
+  marketId,
+  outcome = "shares",
+  shares = 0n,
+}: {
+  marketId: number;
+  outcome?: string;
+  shares?: bigint;
+}) {
   const { address, isConnected } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
@@ -496,6 +606,7 @@ export function RedeemButton({ marketId }: { marketId: number }) {
   const setConnectOpen = useConnectDialog((s) => s.setOpen);
   const { chainId } = useAccount();
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "wallet" | "confirming" | "done">("idle");
 
   async function redeem() {
     if (!exchangeAddress) return;
@@ -504,9 +615,11 @@ export function RedeemButton({ marketId }: { marketId: number }) {
       return;
     }
     setBusy(true);
+    setPhase("wallet");
     const pending = toast.loading("Redeeming");
     try {
       if (chainId !== activeChain.id) await switchChainAsync({ chainId: activeChain.id });
+      setPhase("wallet");
       const simulation = await client.simulateContract({
         address: exchangeAddress,
         abi: exchangeAbi,
@@ -515,17 +628,35 @@ export function RedeemButton({ marketId }: { marketId: number }) {
         account: address,
       });
       const hash = await writeContractAsync(simulation.request);
+      setPhase("confirming");
       const receipt = await client.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") {
+        setPhase("idle");
         toastTx(pending, "The transaction reverted.", hash, false);
         return;
       }
-      await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
-      await queryClient.invalidateQueries({
-        predicate: (query) => hashQueryKey(query.queryKey).includes("balanceOf"),
-      });
-      toastTx(pending, "Redeemed", hash, true);
+      const net = typeof simulation.result === "bigint" ? simulation.result : 0n;
+      await settleTrade(
+        "success",
+        () => {
+          const copy = tradeSuccessCopy({ kind: "redeem", outcome, shares, quote: net });
+          toast.success(copy.title, {
+            id: pending,
+            description: copy.detail,
+            duration: 8000,
+            action: { label: "View", onClick: () => window.open(txUrl(hash), "_blank", "noopener") },
+          });
+          setPhase("done");
+        },
+        async () => {
+          await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
+          await queryClient.invalidateQueries({
+            predicate: (query) => hashQueryKey(query.queryKey).includes("balanceOf"),
+          });
+        },
+      );
     } catch (err) {
+      setPhase("idle");
       toast.error(explainTxError(err), { id: pending });
     } finally {
       setBusy(false);
@@ -536,9 +667,9 @@ export function RedeemButton({ marketId }: { marketId: number }) {
     <button
       disabled={busy}
       onClick={() => void redeem()}
-      className="h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-ink disabled:opacity-50"
+      className={`min-h-11 rounded-lg px-3 text-xs font-semibold text-primary-ink disabled:opacity-50 ${phase === "done" ? "bg-up" : "bg-primary"}`}
     >
-      {busy ? "Confirm" : "Redeem"}
+      {phase === "wallet" ? "Confirm in wallet..." : phase === "confirming" ? "Confirming..." : phase === "done" ? "Redeemed" : "Redeem"}
     </button>
   );
 }

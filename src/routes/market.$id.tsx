@@ -11,6 +11,7 @@ import { readPriceHistory } from "@/lib/onchain";
 import { sideQuotes } from "@/lib/outcome-side";
 import { MarketSocial } from "@/components/social/market-panel";
 import { Hip4Badge, hip4Cents, useHip4Mark } from "@/components/hip4-mirror";
+import { LastTrades } from "@/components/last-trades";
 
 const ranges = ["1H", "6H", "1D", "1W", "1M", "ALL"] as const;
 
@@ -128,6 +129,7 @@ function MarketBody({ id }: { id: string }) {
           />
         </div>
         <p className="mt-2 text-xs text-faint tabular-nums">{compactUsd(market.volume)} Vol · {market.closes}</p>
+        {market.onchainId != null ? <LastTrades marketId={market.onchainId} /> : null}
         <MarketSocial market={market} />
         <ul className="mt-4 divide-y divide-line">
           {market.outcomes.map((outcome) => (
@@ -248,6 +250,7 @@ function UpDown({
           </div>
         ) : null}
         <p className="mt-4 text-sm text-muted">{market.blurb}</p>
+        {market.onchainId != null ? <LastTrades marketId={market.onchainId} /> : null}
         <MarketSocial market={market} />
       </article>
       <aside className="space-y-3 lg:col-span-4 lg:sticky lg:top-24">

@@ -8,6 +8,7 @@ import { useCatalog } from "@/lib/catalog";
 import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
 import { categoryOpen, isKntqMarket, isLaunchListed } from "@/config/tiers";
 import { sideQuotes } from "@/lib/outcome-side";
+import { LastTrades } from "@/components/last-trades";
 import { Hip4Badge } from "@/components/hip4-mirror";
 
 const savedKey = "polysium-saved";
@@ -147,6 +148,7 @@ export function HomeBoard() {
 
   return (
     <div>
+      <LastTrades variant="strip" />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         {featured ? <Featured market={featured} index={feature} total={featuredPool.length} onPrev={() => setFeature((n) => (n + featuredPool.length - 1) % featuredPool.length)} onNext={() => setFeature((n) => (n + 1) % featuredPool.length)} pool={featuredPool} /> : <div className="shimmer h-80 rounded-xl" />}
         <aside className="space-y-4">
