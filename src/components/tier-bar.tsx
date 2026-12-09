@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { TIERS, type Tier } from "@/config/tiers";
+import { launchOpenNote, plannedKntqCount, TIERS, type Tier } from "@/config/tiers";
 import { chainTarget, exchangeConfigured } from "@/lib/chains";
+import { useCatalog } from "@/lib/catalog";
 import { formatQuote, useTierStats, type TierStats } from "@/lib/tier-stats";
 import deployed from "../../public/deployments/99901.json";
 
@@ -8,12 +9,12 @@ const vaultLive = import.meta.env.VITE_VAULT_FEES_LIVE === "true";
 
 export function TierBar() {
   const query = useTierStats();
+  const catalog = useCatalog();
   const [open, setOpen] = useState(false);
   const current = TIERS.find((tier) => tier.live) ?? TIERS[0];
   const next = TIERS.find((tier) => tier.id === (current?.id ?? 0) + 1) ?? null;
-  const hypeOpen = deployed.markets?.length ?? 0;
-  const hypeLive = chainTarget === "mainnet" && exchangeConfigured && current?.id === 0 && hypeOpen > 0;
-  const hypeNote = hypeLive ? `${hypeOpen} of ${deployed.hypePlanned ?? 4} HYPE markets open. Others coming.` : "";
+  const hypeLive = chainTarget === "mainnet" && exchangeConfigured && current?.id === 0;
+  const hypeNote = hypeLive && catalog.status === "ready" ? launchOpenNote(catalog.markets, plannedKntqCount(deployed.markets)) : "";
   const stats = query.data;
   const progress = stats?.status === "ready" && next ? bothProgress(stats.tvl, stats.volume, next) : null;
 

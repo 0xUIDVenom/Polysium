@@ -6,7 +6,7 @@ import { AssetIcon } from "@/components/asset-icon";
 import { PriceChart } from "@/components/price-chart";
 import { useCatalog } from "@/lib/catalog";
 import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
-import { categoryOpen, isHypeMarket, isKntqMarket } from "@/config/tiers";
+import { categoryOpen, isKntqMarket, isLaunchListed } from "@/config/tiers";
 import { LaunchMarks } from "@/components/launch-status";
 
 const savedKey = "polysium-saved";
@@ -110,8 +110,7 @@ export function DenseCard({ market }: { market: Market }) {
 export function HomeBoard() {
   const catalog = useCatalog();
   const markets = catalog.markets.filter((market) => {
-    if (isHypeMarket(market)) return categoryOpen("hype");
-    if (isKntqMarket(market)) return true;
+    if (isLaunchListed(market)) return true;
     if (market.category === "crypto" || market.category === "sports") return categoryOpen(market.category);
     return false;
   });
