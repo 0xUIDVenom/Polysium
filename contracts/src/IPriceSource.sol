@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
-/// @notice Price of one whole asset token, in USD, with 18 decimals.
-/// `ok` is false when the source cannot answer. Rounds then refunds.
+library PriceStatus {
+    uint8 internal constant OK = 1;
+    uint8 internal constant REFUND = 2;
+    uint8 internal constant RETRY = 3;
+}
+
+/// @notice Start and end prices are 1e18 USD per whole token.
+/// OK means both numbers are usable. REFUND means the round cannot be priced.
+/// RETRY means a signed source has no usable signatures yet; settle must revert.
 interface IPriceSource {
-    function consult(bytes32 assetId, uint32 endTime, uint32 window, bytes calldata data)
+    function kind() external view returns (uint8);
+
+    function snapshot(bytes32 assetId) external view returns (bytes memory);
+
+    function quote(bytes memory params, bytes32 assetId, uint32 lock, uint32 window, bytes calldata data)
         external
         view
-        returns (bool ok, uint256 priceWad);
+        returns (uint8 status, uint256 startPrice, uint256 endPrice);
 }

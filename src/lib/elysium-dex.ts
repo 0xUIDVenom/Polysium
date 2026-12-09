@@ -50,7 +50,6 @@ export const hypeUsdcKey = {
 } as const;
 
 export const roundsAbi = [
-  { type: "function", name: "ROUND", stateMutability: "view", inputs: [], outputs: [{ type: "uint32" }] },
   { type: "function", name: "assetCount", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
   { type: "function", name: "assetIds", stateMutability: "view", inputs: [{ type: "uint256" }], outputs: [{ type: "bytes32" }] },
   {
@@ -62,6 +61,7 @@ export const roundsAbi = [
       { name: "symbol", type: "string" },
       { name: "source", type: "address" },
       { name: "window", type: "uint32" },
+      { name: "minMoveBps", type: "uint16" },
       { name: "walletCap", type: "uint256" },
       { name: "globalCap", type: "uint256" },
       { name: "bonus", type: "uint256" },
@@ -69,34 +69,35 @@ export const roundsAbi = [
       { name: "exists", type: "bool" },
     ],
   },
-  { type: "function", name: "currentStart", stateMutability: "view", inputs: [], outputs: [{ type: "uint64" }] },
-  { type: "function", name: "TAIL", stateMutability: "view", inputs: [], outputs: [{ type: "uint32" }] },
+  { type: "function", name: "nextLock", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ type: "uint64" }] },
   {
     type: "function",
-    name: "twap",
-    stateMutability: "view",
-    inputs: [{ type: "bytes32" }],
-    outputs: [
-      { name: "ok", type: "bool" },
-      { name: "price", type: "uint256" },
-    ],
-  },
-  {
-    type: "function",
-    name: "rounds",
+    name: "roundResult",
     stateMutability: "view",
     inputs: [
       { type: "bytes32" },
       { type: "uint64" },
     ],
     outputs: [
-      { name: "start", type: "uint64" },
+      { name: "lock", type: "uint64" },
       { name: "up", type: "uint256" },
       { name: "down", type: "uint256" },
       { name: "startPrice", type: "uint256" },
+      { name: "endPrice", type: "uint256" },
       { name: "payoutPot", type: "uint256" },
       { name: "status", type: "uint8" },
     ],
+  },
+  {
+    type: "function",
+    name: "snapshotEnd",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "id", type: "bytes32" },
+      { name: "lock", type: "uint64" },
+      { name: "data", type: "bytes" },
+    ],
+    outputs: [],
   },
   {
     type: "function",

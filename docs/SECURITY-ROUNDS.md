@@ -34,9 +34,17 @@ If `observe` reverts, or either pool's active liquidity is below the owner-set m
 
 `SignedPriceSource` deploys with `enabled = false`, threshold 0, and no signer keys. This repository does not generate or store a signer key. The owner can later add keys, set k, and enable it. A price then needs k distinct signatures over chain id, the source address, the asset id, the price, and the exact round timestamp. One signature cannot be counted twice. The source ignores signatures older than its max age (10 minutes, owner-capped at 30).
 
-## Betting tail
+## Betting does not overlap the settle windows
 
-Elysium produced 30 blocks in 3 seconds, and two consecutive blocks shared a timestamp. Closing "one timestamp unit" early is not one block. Bets revert once `block.timestamp + 60 seconds` reaches the round end. That is hundreds of blocks, and it is the observation tail: no bet lands while the window is finishing. Settlement still waits for the full 5 minutes and reads `observe` across that whole window.
+A round is identified by its lock time `L`. Bets are accepted only in `[L - 5 minutes, L)`. The start average is `observe` over `[L, L + 5 minutes]`. The end average is `observe` over `[L + 5 minutes, L + 10 minutes]`. Both windows begin at or after the betting cutoff. While one round is being measured, bets are for the next lock.
+
+`snapshotEnd` can be called as soon as the end window finishes. It stores both averages. A later `settle` uses that snapshot, so a pool that has dropped the old observations cannot change the result.
+
+The two pools must stay inside the owner-set disagreement band and must move the same way by at least `minMoveBps` (default 10). Otherwise the round refunds, including an exact tie. The stored prices are a liquidity-weighted mix, and the weight for each pool is the smaller in-range liquidity of its two windows. Spot `liquidity()` is not read. A signed source that has no usable signatures makes `settle` revert so the keeper can retry. It does not refund.
+
+The first feed is set immediately. `setSource`, a later `setFeed`, `setEnabled`, and cap increases wait 24 hours and emit `ActionQueued` and `ActionExecuted`. The round stores the source and the feed bytes at the first bet. Ownership transfer is two-step. Pause is immediate and makes `settle` refund.
+
+Launch caps are hard-coded at $2 per wallet and $8 global. A one-pool 60-second push cost about $13 in fees, so the whole pot stays under that cost. A Ramses-only push of about $10,600 of WHYPE for 60 seconds moves that pool's average by about 20 bps and leaves the other pool unchanged, so the round refunds.
 
 ## KNTQ is not listed
 
@@ -53,4 +61,4 @@ KNTQ `0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0` has Aerodrome pools whose `obs
 
 ## Tests
 
-`RoundsAndSwapTest` covers a paid winner with the keeper cap, a one-sided refund, a stale-price refund, reentrancy on `transferFrom`, the wallet cap, pause, the 60-second close, two pools that agree, a 60-second spike that stays inside 50 bps, an 80-tick gap that refuses, an `observe` revert that refunds, and a signed source that stays off until the owner sets two keys and turns it on.
+`RoundsAndSwapTest` covers a paid winner with the keeper cap, one-sided and tie and exact-equality refunds, pause refunding instead of paying, reentrancy, the launch cap ceiling, no bet after either settle window has started, a two-window settle that ignores spot liquidity, a 60-second one-pool push that refunds, a stale `observe`, thin in-range liquidity, `snapshotEnd` surviving a later `observe` failure, a source change after the first bet, the 24-hour cap and feed timelocks, and a signed source that reverts until signatures arrive.

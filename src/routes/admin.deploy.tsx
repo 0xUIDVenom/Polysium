@@ -166,6 +166,7 @@ function DeployPage() {
   const [roundGlobal, setRoundGlobal] = useState("");
   const [roundMin, setRoundMin] = useState("");
   const [roundDeviation, setRoundDeviation] = useState("");
+  const [roundMinMove, setRoundMinMove] = useState("");
   const hypeId = keccak256(toBytes("HYPE"));
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
@@ -579,7 +580,18 @@ function DeployPage() {
   }
 
   const deviationOk = /^[0-9]+$/.test(roundDeviation) && Number(roundDeviation) >= 1 && Number(roundDeviation) <= 200;
-  const roundCaps = /^[0-9]+$/.test(roundWallet) && /^[0-9]+$/.test(roundGlobal) && /^[0-9]+$/.test(roundMin) && deviationOk && BigInt(roundWallet || "0") > 0n && BigInt(roundGlobal || "0") >= BigInt(roundWallet || "0") && BigInt(roundMin || "0") > 0n;
+  const moveOk = /^[0-9]+$/.test(roundMinMove) && Number(roundMinMove) >= 1 && Number(roundMinMove) <= 100;
+  const roundCaps =
+    /^[0-9]+$/.test(roundWallet) &&
+    /^[0-9]+$/.test(roundGlobal) &&
+    /^[0-9]+$/.test(roundMin) &&
+    deviationOk &&
+    moveOk &&
+    BigInt(roundWallet || "0") > 0n &&
+    BigInt(roundWallet || "0") <= 2_000_000n &&
+    BigInt(roundGlobal || "0") >= BigInt(roundWallet || "0") &&
+    BigInt(roundGlobal || "0") <= 8_000_000n &&
+    BigInt(roundMin || "0") > 0n;
 
   async function deployRounds() {
     const receipt = await run("Deploy rounds", () =>
@@ -627,7 +639,7 @@ function DeployPage() {
         address: twapAddr as Address,
         abi: twapArtifact.abi as Abi,
         functionName: "setFeed",
-        args: [hypeId, RAMSES_HYPE_USDC, AERO_HYPE_USDC, true, 18, 6, Number(roundDeviation), BigInt(roundMin)],
+        args: [hypeId, RAMSES_HYPE_USDC, AERO_HYPE_USDC, true, 18, 6, Number(roundDeviation), Number(roundMinMove), BigInt(roundMin)],
         chain: elysium,
         account: account as Address,
       }),
@@ -638,7 +650,7 @@ function DeployPage() {
         address: roundsAddr as Address,
         abi: roundsArtifact.abi as Abi,
         functionName: "addAsset",
-        args: [hypeId, "HYPE", twapAddr, 300, BigInt(roundWallet), BigInt(roundGlobal)],
+        args: [hypeId, "HYPE", twapAddr, 300, Number(roundMinMove), BigInt(roundWallet), BigInt(roundGlobal)],
         chain: elysium,
         account: account as Address,
       }),
@@ -896,13 +908,14 @@ function DeployPage() {
         <section className="mt-8 rounded-2xl border border-line p-4">
           <h2 className="text-lg font-semibold text-fg">5-minute rounds</h2>
           <p className="mt-2 text-sm text-muted">
-            HYPE is priced from the Ramses pool {RAMSES_HYPE_USDC.slice(0, 8)}… and the Aerodrome pool {AERO_HYPE_USDC.slice(0, 8)}…. Both already answer observe(). Caps, minimum liquidity, and the disagreement bound are required. Nothing is filled in. The signed source deploys with no keys and stays off.
+            HYPE is priced from the Ramses pool {RAMSES_HYPE_USDC.slice(0, 8)}… and the Aerodrome pool {AERO_HYPE_USDC.slice(0, 8)}…. Bets close at the lock. Both 5-minute averages are measured after that. The wallet cap cannot exceed 2000000 ($2) and the global cap cannot exceed 8000000 ($8), because a one-pool push costs about $13 in fees. A move under the minimum, or a disagreement between the pools, refunds. The first pool registration is immediate. A later feed, source, enable, or cap increase waits 24 hours. The signed source deploys with no keys and stays off.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="Round wallet cap" hint="10000000 = $10" value={roundWallet} onChange={setRoundWallet} />
-            <Field label="Round global cap" hint="2000000000 = $2,000" value={roundGlobal} onChange={setRoundGlobal} />
-            <Field label="Min pool liquidity" hint="raw active liquidity on each pool" value={roundMin} onChange={setRoundMin} />
+            <Field label="Round wallet cap" hint="max 2000000 = $2" value={roundWallet} onChange={setRoundWallet} />
+            <Field label="Round global cap" hint="max 8000000 = $8" value={roundGlobal} onChange={setRoundGlobal} />
+            <Field label="Min in-range liquidity" hint="harmonic mean over each window" value={roundMin} onChange={setRoundMin} />
             <Field label="Max disagreement, bps" hint="1 to 200. 50 is half a percent" value={roundDeviation} onChange={setRoundDeviation} />
+            <Field label="Minimum move, bps" hint="default 10. Smaller moves refund" value={roundMinMove} onChange={setRoundMinMove} />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Action disabled={!canSend || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
