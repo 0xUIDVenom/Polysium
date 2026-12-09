@@ -189,6 +189,7 @@ export function createSocialApp(deps: Deps = {}) {
       };
     try {
       const book = await chain().book();
+      if (book.indexed === false) return { holder: false, holderSide: null, holderShares: null };
       const books = buildBooks(book);
       const market = books
         .get(address.toLowerCase())
@@ -322,11 +323,12 @@ export function createSocialApp(deps: Deps = {}) {
     if (!(await consume(repo, "nonce-ip", ip, [[10 * 60_000, ipCap]]))) {
       return json(429, { error: "Slow down and try again." });
     }
-    if (sameAddress(address, owner)) {
-      if (!(await consume(repo, "nonce-owner", "owner", [[10 * 60_000, 40]]))) {
-        return json(429, { error: "Slow down and try again." });
-      }
-    } else if (!(await consume(repo, "nonce-global", "all", [[60_000, 60]]))) {
+    // Owner sign-in and owner admin nonces are not in a shared bucket. Other
+    // wallets still share a global cap. An attacker cannot fill the owner's quota.
+    if (
+      !sameAddress(address, owner) &&
+      !(await consume(repo, "nonce-global", "all", [[60_000, 60]]))
+    ) {
       return json(429, { error: "Slow down and try again." });
     }
     const nonce = newNonce();
@@ -350,7 +352,13 @@ export function createSocialApp(deps: Deps = {}) {
         expirationTime: new Date(issuedMs + NONCE_MS).toISOString(),
       });
     }
-    await repo.putNonce({ nonce, address, message, expiresAt: now() + NONCE_MS });
+    await repo.putNonce({
+      nonce,
+      address,
+      message,
+      expiresAt: now() + NONCE_MS,
+      ip: clientIp(request),
+    });
     return json(200, { nonce, message });
   }
 
@@ -366,7 +374,12 @@ export function createSocialApp(deps: Deps = {}) {
     const repo = await store();
     if (!repo) return comingSoon();
     const nonce = await repo.takeNonce(parsed.nonce);
-    if (!nonce || nonce.message !== message || nonce.expiresAt <= now()) {
+    if (
+      !nonce ||
+      nonce.message !== message ||
+      nonce.expiresAt <= now() ||
+      (nonce.ip && nonce.ip !== clientIp(request))
+    ) {
       return json(401, { error: "That sign-in expired. Try again." });
     }
     if (!sameAddress(nonce.address, parsed.address))
@@ -432,9 +445,9 @@ export function createSocialApp(deps: Deps = {}) {
     const body = await readJson(request);
     if (body instanceof Response) return body;
     const marketKey = cleanKey(str(body.marketKey));
+    const resolved = marketKey ? resolveMarketKey(marketKey, now()) : null;
     const clean = sanitizeText(str(body.body), COMMENT_MAX);
-    if (!marketKey || !resolveMarketKey(marketKey, now()))
-      return json(400, { error: "Unknown market." });
+    if (!marketKey || !resolved) return json(400, { error: "Unknown market." });
     if (clean.error) return json(400, { error: clean.error });
     if (
       !(await consume(repo, "comment", author, [
@@ -451,8 +464,7 @@ export function createSocialApp(deps: Deps = {}) {
         return json(400, { error: "That thread is gone." });
       if (parent.parentId) parentId = parent.parentId;
     }
-    const onchainId = onchainOf(body.onchainId);
-    const held = await holderSnapshot(onchainId, author);
+    const held = await holderSnapshot(resolved.onchainId, author);
     const comment: CommentRow = {
       id: newId("cmt"),
       marketKey,
@@ -609,7 +621,7 @@ export function createSocialApp(deps: Deps = {}) {
     let marks = new Map<string, number[]>();
     try {
       const book = await chain().book();
-      books = buildBooks(book);
+      if (book.indexed !== false) books = buildBooks(book);
       marks = new Map(
         book.markets.map((market) => [
           market.marketId,
@@ -684,17 +696,43 @@ export function createSocialApp(deps: Deps = {}) {
   async function chainView(request: Request, url: URL): Promise<Response> {
     const gated = await chainGate(request);
     if (gated) return gated;
-    const onchainId = onchainOf(url.searchParams.get("onchainId"));
+    const marketKey = cleanKey(url.searchParams.get("marketKey") ?? "");
+    const resolved = marketKey ? resolveMarketKey(marketKey, now()) : null;
+    const supplied = onchainOf(url.searchParams.get("onchainId"));
+    if (supplied != null && resolved && supplied !== resolved.onchainId) {
+      return json(400, { error: "That market does not match." });
+    }
+    const onchainId = resolved?.onchainId ?? null;
     const requested = (url.searchParams.get("addresses") ?? "")
       .split(",")
       .map((item) => addressOf(item))
       .filter((item): item is string => Boolean(item))
       .slice(0, 40);
     if (onchainId == null) {
-      return json(200, { chain: false, holders: [], positions: [], activity: [], traders: {} });
+      return json(200, {
+        chain: false,
+        indexed: false,
+        holders: [],
+        positions: [],
+        activity: [],
+        traders: {},
+      });
     }
     try {
       const book = await chain().book();
+      if (book.indexed === false) {
+        return json(200, {
+          chain: true,
+          indexed: false,
+          block: book.blockNumber.toString(),
+          names: [],
+          prices: [],
+          holders: [],
+          positions: [],
+          activity: [],
+          traders: {},
+        });
+      }
       const books = buildBooks(book);
       const market = book.markets.find((item) => item.marketId === String(onchainId));
       const trades = book.trades.filter((trade) => trade.marketId === String(onchainId));
@@ -756,6 +794,7 @@ export function createSocialApp(deps: Deps = {}) {
       }
       return json(200, {
         chain: true,
+        indexed: true,
         block: book.blockNumber.toString(),
         names: market?.names ?? [],
         prices: market ? market.pricesWad.map((price) => Number(formatPrice(price))) : [],
@@ -779,12 +818,20 @@ export function createSocialApp(deps: Deps = {}) {
     const parsed = parseAdminMessage(message);
     if (!parsed) return json(400, { error: "Sign the hide message." });
     const nonce = await repo.takeNonce(parsed.nonce);
-    if (!nonce || nonce.message !== message || nonce.expiresAt <= now()) {
+    if (
+      !nonce ||
+      nonce.message !== message ||
+      nonce.expiresAt <= now() ||
+      (nonce.ip && nonce.ip !== clientIp(request))
+    ) {
       return json(401, { error: "That signature expired." });
     }
     if (!sameAddress(nonce.address, owner)) return json(403, { error: "Not allowed." });
     const ok = await signatureMatches(owner, message, signature);
     if (!ok) return json(403, { error: "Not allowed." });
+    if (!(await consume(repo, "admin", owner.toLowerCase(), [[10 * 60_000, 30]]))) {
+      return json(429, { error: "Slow down and try again." });
+    }
     const hidden = await repo.setHidden(parsed.kind, parsed.id, parsed.hide);
     if (!hidden) return json(404, { error: "Not found." });
     return json(200, { ok: true, hidden: parsed.hide });

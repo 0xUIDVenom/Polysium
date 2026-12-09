@@ -49,6 +49,7 @@ export type TraderBadge = {
 
 export type ChainView = {
   chain: boolean;
+  indexed?: boolean;
   block?: string;
   names?: string[];
   prices?: number[];

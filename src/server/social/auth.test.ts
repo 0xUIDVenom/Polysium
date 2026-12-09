@@ -19,7 +19,7 @@ const chain: ChainSource = {
     return { blockNumber: 10n, prices: [0.42, 0.58], names: ["Yes", "No"], status: "open" };
   },
   async book() {
-    return { blockNumber: 10n, trades: [], redeems: [], markets: [] };
+    return { blockNumber: 10n, indexed: true, trades: [], redeems: [], markets: [] };
   },
 };
 
@@ -232,6 +232,28 @@ describe("wallet session", () => {
       }),
     );
     assert.equal(again.status, 401);
+  });
+
+  it("rejects a sign-in submitted from a different IP than the nonce", async () => {
+    const app = createSocialApp({ repo: createMemoryRepo(), chain });
+    const account = privateKeyToAccount(generatePrivateKey());
+    const issuedRes = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: { ...CSRF, "x-real-ip": "203.0.113.4" },
+        body: { address: account.address },
+      }),
+    );
+    const issued = (await issuedRes.json()) as { message: string };
+    const signature = await account.signMessage({ message: issued.message });
+    const relayed = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: { ...CSRF, "x-real-ip": "198.51.100.8" },
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.equal(relayed.status, 401);
   });
 
   it("rejects a sign-in message bound to a different host", () => {

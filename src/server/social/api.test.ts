@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { ChainSource } from "./chain.ts";
-import { logRanges } from "./chain.ts";
+import { indexRanges } from "./chain.ts";
 import { createSocialApp, resolveSocialMode } from "./http.ts";
 import { resolveMarketKey } from "./markets.ts";
 import { createMemoryRepo } from "./repo.ts";
@@ -47,6 +47,7 @@ function chainFor(holder: string): ChainSource {
     async book() {
       return {
         blockNumber: 30n,
+        indexed: true,
         trades: [trade],
         redeems: [],
         markets: [
@@ -119,7 +120,7 @@ describe("social API", () => {
         cookie,
         body: {
           marketKey: "hype-ge-60-dec22",
-          onchainId: 0,
+          onchainId: 99,
           body: "<b>hello</b> <script>alert(1)</script> see https://evil.example/phish",
         },
       }),
@@ -448,10 +449,14 @@ describe("social API", () => {
       );
     }
     assert.equal((await flood("203.0.113.10")).status, 200);
+    for (let i = 20; i < 50; i += 1) {
+      assert.equal((await flood(`203.0.113.${i}`)).status, 200);
+    }
   });
 
   it("strips obfuscated links and keeps bare addresses as text", () => {
     assert.equal(sanitizeText("see example[.]com/phish", 200).text, "see [link removed]");
+    assert.equal(sanitizeText("see example\uFF0Ecom/phish", 200).text, "see [link removed]");
     assert.equal(sanitizeText("go bit.ly/abc now", 200).text, "go [link removed] now");
     assert.equal(
       sanitizeText("see ex\u200bample.com please", 200).text,
@@ -476,7 +481,7 @@ describe("social API", () => {
           return { blockNumber: 20n, prices: [0.4, 0.6], names: ["Yes", "No"], status: "open" };
         },
         async book() {
-          return { blockNumber: 20n, trades: [], redeems: [], markets: [] };
+          return { blockNumber: 20n, indexed: true, trades: [], redeems: [], markets: [] };
         },
       },
     });
@@ -531,16 +536,82 @@ describe("social API", () => {
     });
     assert.equal(await repo.takeNonce("a".repeat(32)), null);
     assert.equal((await repo.takeNonce("b".repeat(32)))?.message, "new");
-    const ranges = logRanges(100_000n, 0n, 20_000n, 50_000n);
+    const ranges = indexRanges(100_000n, 0n, 20_000n);
+    assert.equal(ranges[0]?.from, 0n);
+    assert.equal(ranges[ranges.length - 1]?.to, 100_000n);
     assert.ok(ranges.every((range) => range.to - range.from < 20_000n));
-    assert.ok(ranges[0].from >= 50_000n);
+    const wide = indexRanges(21_017_842n, 20_517_842n, 20_000n);
+    assert.equal(wide[0]?.from, 20_517_842n);
+    assert.equal(wide[wide.length - 1]?.to, 21_017_842n);
+    assert.ok(wide.length > 12);
     const app = createSocialApp({
       repo: createMemoryRepo(),
       chain: chainFor("0x" + "22".repeat(20)),
     });
     for (let i = 0; i < 10; i += 1) {
-      assert.equal((await app.handle(call("/api/social/chain?onchainId=0"))).status, 200);
+      assert.equal(
+        (await app.handle(call("/api/social/chain?marketKey=hype-ge-60-dec22"))).status,
+        200,
+      );
     }
-    assert.equal((await app.handle(call("/api/social/chain?onchainId=0"))).status, 429);
+    assert.equal(
+      (await app.handle(call("/api/social/chain?marketKey=hype-ge-60-dec22"))).status,
+      429,
+    );
+  });
+
+  it("hides holder pnl until exchange history is indexed from deploy", async () => {
+    const app = createSocialApp({
+      repo: createMemoryRepo(),
+      chain: {
+        async snapshot() {
+          return {
+            blockNumber: 9n,
+            prices: [1, 0],
+            names: ["Yes", "No"],
+            status: "settled" as const,
+          };
+        },
+        async book() {
+          return {
+            blockNumber: 9n,
+            indexed: false,
+            trades: [],
+            redeems: [
+              {
+                marketId: "0",
+                trader: "0x" + "ab".repeat(20),
+                net: 1_000_000n,
+                gross: 1_000_000n,
+                block: 1,
+                logIndex: 1,
+              },
+            ],
+            markets: [
+              {
+                marketId: "0",
+                names: ["Yes", "No"],
+                pricesWad: [10n ** 18n, 0n],
+                status: "settled" as const,
+              },
+            ],
+          };
+        },
+      },
+    });
+    const response = await app.handle(
+      call("/api/social/chain?marketKey=hype-ge-60-dec22", {
+        headers: { "x-real-ip": "203.0.113.50" },
+      }),
+    );
+    const body = (await response.json()) as {
+      indexed: boolean;
+      holders: unknown[];
+      traders: Record<string, unknown>;
+    };
+    assert.equal(response.status, 200);
+    assert.equal(body.indexed, false);
+    assert.deepEqual(body.holders, []);
+    assert.deepEqual(body.traders, {});
   });
 });

@@ -92,12 +92,11 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
     return [...set].slice(0, 40);
   }, [comments.data, calls.data, address]);
   const chain = useQuery({
-    queryKey: ["social-chain", market.onchainId, authors.join(",")],
-    enabled: market.onchainId != null,
+    queryKey: ["social-chain", key, authors.join(",")],
     retry: false,
     queryFn: () =>
       socialGet<ChainView>(
-        `/api/social/chain?onchainId=${market.onchainId}&addresses=${authors.map(encodeURIComponent).join(",")}`,
+        `/api/social/chain?marketKey=${encodeURIComponent(key)}&addresses=${authors.map(encodeURIComponent).join(",")}`,
       ),
     refetchInterval: 30_000,
   });
@@ -129,7 +128,6 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
       if (!(await ensureSession())) throw new SocialError("Sign in with your wallet.", 401);
       return socialSend("/api/social/comments", {
         marketKey: key,
-        onchainId: market.onchainId,
         parentId: replyTo ?? undefined,
         body,
       });
@@ -149,7 +147,6 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
       if (!(await ensureSession())) throw new SocialError("Sign in with your wallet.", 401);
       return socialSend("/api/social/calls", {
         marketKey: key,
-        onchainId: market.onchainId,
         outcome,
         side: sideName(market, outcome),
         thesis,
@@ -407,7 +404,13 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
       {tab === "holders" ? (
         <HolderTable
           rows={chain.data?.holders ?? []}
-          empty={chain.data?.chain === false ? "Couldn't read the chain." : "No holders yet."}
+          empty={
+            chain.data?.indexed === false
+              ? "Reading exchange history…"
+              : chain.data?.chain === false
+                ? "Couldn't read the chain."
+                : "No holders yet."
+          }
         />
       ) : null}
       {tab === "positions" ? (
@@ -458,7 +461,11 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
             </table>
             {!chain.data?.positions.length ? (
               <p className="text-sm text-muted">
-                {chain.data?.chain === false ? "Couldn't read the chain." : "No open positions."}
+                {chain.data?.indexed === false
+                  ? "Reading exchange history…"
+                  : chain.data?.chain === false
+                    ? "Couldn't read the chain."
+                    : "No open positions."}
               </p>
             ) : null}
           </div>
@@ -482,7 +489,11 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
           ))}
           {!chain.data?.activity.length ? (
             <li className="text-muted">
-              {chain.data?.chain === false ? "Couldn't read the chain." : "No trades yet."}
+              {chain.data?.indexed === false
+                ? "Reading exchange history…"
+                : chain.data?.chain === false
+                  ? "Couldn't read the chain."
+                  : "No trades yet."}
             </li>
           ) : null}
         </ul>

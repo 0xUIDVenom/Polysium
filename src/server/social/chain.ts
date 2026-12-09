@@ -3,22 +3,21 @@ import { elysium } from "./elysium.ts";
 import type { MarketBook, RedeemEvent, TradeEvent, TransferEvent } from "./pnl.ts";
 
 export const MAX_LOG_SPAN = 20_000n;
-export const MAX_LOOKBACK = 200_000n;
+/** How many bounded getLogs calls one book() may make before it must return. */
+export const CHUNKS_PER_PASS = 20;
 
-/** Inclusive ranges, each at most `span` blocks, and never older than `lookback`. */
-export function logRanges(
-  latest: bigint,
-  deploy: bigint,
-  span = MAX_LOG_SPAN,
-  lookback = MAX_LOOKBACK,
-): Array<{ from: bigint; to: bigint }> {
-  let from = latest > lookback ? latest - lookback : 0n;
-  if (from < deploy) from = deploy;
-  if (from > latest) return [];
-  const ranges: Array<{ from: bigint; to: bigint }> = [];
-  for (let start = from; start <= latest && ranges.length < 12; start += span) {
-    const end = start + span - 1n > latest ? latest : start + span - 1n;
-    ranges.push({ from: start, to: end });
+export type LogRange = { from: bigint; to: bigint };
+
+/** Every span from the deploy block through `latest`. Each span is at most `span` blocks. */
+export function indexRanges(latest: bigint, deploy: bigint, span = MAX_LOG_SPAN): LogRange[] {
+  if (deploy > latest) return [];
+  const ranges: LogRange[] = [];
+  let from = deploy;
+  while (from <= latest && ranges.length < 10_000) {
+    const to = from + span - 1n > latest ? latest : from + span - 1n;
+    ranges.push({ from, to });
+    if (to >= latest) break;
+    from = to + 1n;
   }
   return ranges;
 }
@@ -130,6 +129,74 @@ const exchangeAbi = [
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 
+function absorbLogs(
+  logs: ReadonlyArray<{
+    data: `0x${string}`;
+    topics: readonly `0x${string}`[] | `0x${string}`[];
+    blockNumber: bigint | null;
+    logIndex: number | null;
+  }>,
+  index: { trades: TradeEvent[]; redeems: RedeemEvent[]; transfers: TransferEvent[] },
+) {
+  for (const log of logs) {
+    try {
+      const decoded = decodeEventLog({
+        abi: exchangeAbi,
+        data: log.data,
+        topics: log.topics as [`0x${string}`, ...`0x${string}`[]],
+      });
+      if (decoded.eventName === "Traded") {
+        index.trades.push({
+          marketId: (decoded.args.marketId ?? 0n).toString(),
+          trader: (decoded.args.trader ?? "").toLowerCase(),
+          outcome: Number(decoded.args.outcome ?? 0),
+          isBuy: Boolean(decoded.args.isBuy),
+          collateral: BigInt(decoded.args.collateral ?? 0n),
+          shares: BigInt(decoded.args.shares ?? 0n),
+          priceWad: BigInt(decoded.args.priceWad ?? 0n),
+          block: Number(log.blockNumber ?? 0n),
+          logIndex: Number(log.logIndex ?? 0),
+        });
+      } else if (decoded.eventName === "Redeemed") {
+        index.redeems.push({
+          marketId: (decoded.args.marketId ?? 0n).toString(),
+          trader: (decoded.args.trader ?? "").toLowerCase(),
+          gross: BigInt(decoded.args.gross ?? 0n),
+          net: BigInt(decoded.args.net ?? 0n),
+          block: Number(log.blockNumber ?? 0n),
+          logIndex: Number(log.logIndex ?? 0),
+        });
+      } else if (decoded.eventName === "TransferSingle") {
+        pushTransfer(
+          index.transfers,
+          (decoded.args.from ?? ZERO).toLowerCase(),
+          (decoded.args.to ?? ZERO).toLowerCase(),
+          BigInt(decoded.args.id ?? 0n),
+          BigInt(decoded.args.amount ?? 0n),
+          Number(log.blockNumber ?? 0n),
+          Number(log.logIndex ?? 0),
+        );
+      } else if (decoded.eventName === "TransferBatch") {
+        const ids = decoded.args.ids ?? [];
+        const amounts = decoded.args.amounts ?? [];
+        for (let i = 0; i < ids.length; i += 1) {
+          pushTransfer(
+            index.transfers,
+            (decoded.args.from ?? ZERO).toLowerCase(),
+            (decoded.args.to ?? ZERO).toLowerCase(),
+            BigInt(ids[i] ?? 0n),
+            BigInt(amounts[i] ?? 0n),
+            Number(log.blockNumber ?? 0n),
+            Number(log.logIndex ?? 0),
+          );
+        }
+      }
+    } catch {
+      // Unknown log. The exchange also emits market creation.
+    }
+  }
+}
+
 function pushTransfer(
   transfers: TransferEvent[],
   from: string,
@@ -160,6 +227,8 @@ export type ChainSnapshot = {
 
 export type ChainBook = {
   blockNumber: bigint;
+  /** False until logs from the deploy block through the tip are in the index. */
+  indexed: boolean;
   trades: TradeEvent[];
   redeems: RedeemEvent[];
   transfers?: TransferEvent[];
@@ -232,8 +301,17 @@ function wadNumber(wad: bigint): number {
   return Math.round(value * 1e6) / 1e6;
 }
 
+type LogIndex = {
+  key: string;
+  through: bigint;
+  trades: TradeEvent[];
+  redeems: RedeemEvent[];
+  transfers: TransferEvent[];
+  checkedAt: number;
+};
+
 const globalCache = globalThis as typeof globalThis & {
-  __polysiumChainBook?: { at: number; key: string; book: ChainBook };
+  __polysiumLogIndex?: LogIndex;
 };
 
 export function createRpcChain(options?: {
@@ -301,74 +379,40 @@ export function createRpcChain(options?: {
       return row.snapshot;
     },
     async book() {
-      const hit = globalCache.__polysiumChainBook;
-      if (hit && hit.key === cacheKey && now() - hit.at < ttl) return hit.book;
       const blockNumber = await client.getBlockNumber();
-      const logs = [];
-      for (const range of logRanges(blockNumber, deployBlock)) {
-        const chunk = await client.getLogs({
-          address: exchange,
-          fromBlock: range.from,
-          toBlock: range.to,
-        });
-        logs.push(...chunk);
+      let index = globalCache.__polysiumLogIndex;
+      if (!index || index.key !== cacheKey) {
+        index = {
+          key: cacheKey,
+          through: deployBlock - 1n,
+          trades: [],
+          redeems: [],
+          transfers: [],
+          checkedAt: 0,
+        };
       }
-      const trades: TradeEvent[] = [];
-      const redeems: RedeemEvent[] = [];
-      const transfers: TransferEvent[] = [];
-      for (const log of logs) {
-        try {
-          const decoded = decodeEventLog({ abi: exchangeAbi, data: log.data, topics: log.topics });
-          if (decoded.eventName === "Traded") {
-            trades.push({
-              marketId: (decoded.args.marketId ?? 0n).toString(),
-              trader: (decoded.args.trader ?? "").toLowerCase(),
-              outcome: Number(decoded.args.outcome ?? 0),
-              isBuy: Boolean(decoded.args.isBuy),
-              collateral: BigInt(decoded.args.collateral ?? 0n),
-              shares: BigInt(decoded.args.shares ?? 0n),
-              priceWad: BigInt(decoded.args.priceWad ?? 0n),
-              block: Number(log.blockNumber ?? 0n),
-              logIndex: Number(log.logIndex ?? 0),
-            });
-          } else if (decoded.eventName === "Redeemed") {
-            redeems.push({
-              marketId: (decoded.args.marketId ?? 0n).toString(),
-              trader: (decoded.args.trader ?? "").toLowerCase(),
-              gross: BigInt(decoded.args.gross ?? 0n),
-              net: BigInt(decoded.args.net ?? 0n),
-              block: Number(log.blockNumber ?? 0n),
-              logIndex: Number(log.logIndex ?? 0),
-            });
-          } else if (decoded.eventName === "TransferSingle") {
-            pushTransfer(
-              transfers,
-              (decoded.args.from ?? ZERO).toLowerCase(),
-              (decoded.args.to ?? ZERO).toLowerCase(),
-              BigInt(decoded.args.id ?? 0n),
-              BigInt(decoded.args.amount ?? 0n),
-              Number(log.blockNumber ?? 0n),
-              Number(log.logIndex ?? 0),
-            );
-          } else if (decoded.eventName === "TransferBatch") {
-            const ids = decoded.args.ids ?? [];
-            const amounts = decoded.args.amounts ?? [];
-            for (let i = 0; i < ids.length; i += 1) {
-              pushTransfer(
-                transfers,
-                (decoded.args.from ?? ZERO).toLowerCase(),
-                (decoded.args.to ?? ZERO).toLowerCase(),
-                BigInt(ids[i] ?? 0n),
-                BigInt(amounts[i] ?? 0n),
-                Number(log.blockNumber ?? 0n),
-                Number(log.logIndex ?? 0),
-              );
-            }
-          }
-        } catch {
-          // Unknown log. The exchange also emits transfers and market creation.
+      const fresh = index.through >= blockNumber && now() - index.checkedAt < ttl;
+      if (!fresh) {
+        const pending = indexRanges(
+          blockNumber,
+          index.through + 1n < deployBlock ? deployBlock : index.through + 1n,
+        );
+        let scanned = 0;
+        for (const range of pending) {
+          if (scanned >= CHUNKS_PER_PASS) break;
+          const chunk = await client.getLogs({
+            address: exchange,
+            fromBlock: range.from,
+            toBlock: range.to,
+          });
+          absorbLogs(chunk, index);
+          index.through = range.to;
+          scanned += 1;
         }
+        index.checkedAt = now();
+        globalCache.__polysiumLogIndex = index;
       }
+      const indexed = index.through >= blockNumber;
       const count = Number(
         await client.readContract({
           address: exchange,
@@ -381,9 +425,14 @@ export function createRpcChain(options?: {
         const row = await readMarket(id, blockNumber);
         markets.push(row.market);
       }
-      const book: ChainBook = { blockNumber, trades, redeems, transfers, markets };
-      globalCache.__polysiumChainBook = { at: now(), key: cacheKey, book };
-      return book;
+      return {
+        blockNumber,
+        indexed,
+        trades: indexed ? index.trades : [],
+        redeems: indexed ? index.redeems : [],
+        transfers: indexed ? index.transfers : [],
+        markets,
+      } satisfies ChainBook;
     },
   };
 }

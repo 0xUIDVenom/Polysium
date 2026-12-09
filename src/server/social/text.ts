@@ -34,6 +34,7 @@ function stripControls(input: string): string {
 function neutralizeLinks(input: string): string {
   const text = input
     .replace(INVISIBLE, "")
+    .replace(/[\u3002\uFF0E\uFE52\uFF61]/g, ".")
     .replace(/hxxps/gi, "https")
     .replace(/hxxp/gi, "http")
     .replace(DOT_TRICK, ".");

@@ -36,6 +36,8 @@ export type NonceRow = {
   address: string;
   message: string;
   expiresAt: number;
+  /** IP that requested the nonce. Verify must come from the same IP. */
+  ip?: string;
 };
 
 export type SessionRow = {
