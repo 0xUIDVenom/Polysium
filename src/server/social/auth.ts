@@ -40,9 +40,15 @@ const DEFAULT_SIWE_DOMAINS = ["polysium.app", "www.polysium.app"];
 /** Local hosts are allowed only when this is not a production deployment. */
 const DEV_SIWE_DOMAINS = ["localhost", "localhost:8080", "127.0.0.1", "127.0.0.1:8080"];
 
+/** Production when either deploy flag says so. A missing flag does not imply dev. */
+export function siweIsProduction(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.VERCEL_ENV === "production" || env.NODE_ENV === "production";
+}
+
 /**
  * Sites that may appear in a SIWE message. `SIWE_DOMAINS` replaces the default
- * production list. Localhost is added only outside `VERCEL_ENV=production`.
+ * production list. Localhost is added only when both `VERCEL_ENV` and
+ * `NODE_ENV` are not `production`.
  */
 export function siweDomains(env: NodeJS.ProcessEnv = process.env): string[] {
   const configured = (env.SIWE_DOMAINS ?? "")
@@ -50,7 +56,8 @@ export function siweDomains(env: NodeJS.ProcessEnv = process.env): string[] {
     .map((item) => item.trim().toLowerCase())
     .filter(Boolean);
   const domains = configured.length > 0 ? configured : [...DEFAULT_SIWE_DOMAINS];
-  if (env.VERCEL_ENV === "production") return [...new Set(domains)];
+  const dev = env.VERCEL_ENV !== "production" && env.NODE_ENV !== "production";
+  if (!dev) return [...new Set(domains)];
   return [...new Set([...domains, ...DEV_SIWE_DOMAINS])];
 }
 
@@ -67,9 +74,14 @@ export function siweOrigin(
     return null;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (siweIsProduction(env) && url.protocol !== "https:") return null;
   const domain = url.host.toLowerCase();
   if (!siweDomains(env).includes(domain)) return null;
-  return { domain, uri: `${url.protocol}//${domain}`, secure: url.protocol === "https:" };
+  return {
+    domain,
+    uri: `${url.protocol}//${domain}`,
+    secure: siweIsProduction(env) || url.protocol === "https:",
+  };
 }
 
 /** EIP-4361 (Sign-In with Ethereum). `domain` and `uri` come from the allowlist. */
@@ -132,6 +144,7 @@ export function signInBindingError(
   originHeader: string | null,
   domains: readonly string[],
   nowMs: number,
+  requireHttps = false,
 ): string | null {
   const allow = new Set(domains.map((domain) => domain.toLowerCase()));
   const domain = parsed.domain.toLowerCase();
@@ -143,10 +156,16 @@ export function signInBindingError(
     return "Sign the Polysium message.";
   }
   if (!allow.has(uriHost)) return "Sign-in was issued for a different site.";
+  if (requireHttps && !parsed.uri.toLowerCase().startsWith("https:")) {
+    return "Sign-in was issued for a different site.";
+  }
   let originHost = "";
   try {
     const url = new URL(originHeader ?? "");
     if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return "Sign-in was issued for a different site.";
+    }
+    if (requireHttps && url.protocol !== "https:") {
       return "Sign-in was issued for a different site.";
     }
     originHost = url.host.toLowerCase();

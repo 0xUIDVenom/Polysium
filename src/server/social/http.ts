@@ -23,6 +23,7 @@ import {
   signInBindingError,
   signatureMatches,
   siweDomains,
+  siweIsProduction,
   siweOrigin,
 } from "./auth.ts";
 import { createRpcChain, type ChainSource } from "./chain.ts";
@@ -355,7 +356,11 @@ export function createSocialApp(deps: Deps = {}) {
       200,
       { nonce, message },
       {
-        "set-cookie": preSessionCookie(bind, Math.floor(NONCE_MS / 1000), site?.secure === true),
+        "set-cookie": preSessionCookie(
+          bind,
+          Math.floor(NONCE_MS / 1000),
+          siweIsProduction(env) || site?.secure === true,
+        ),
       },
     );
   }
@@ -372,6 +377,7 @@ export function createSocialApp(deps: Deps = {}) {
       request.headers.get("origin"),
       siweDomains(env),
       now(),
+      siweIsProduction(env),
     );
     if (binding) return json(401, { error: binding });
     const repo = await store();
@@ -397,7 +403,8 @@ export function createSocialApp(deps: Deps = {}) {
     const token = newSessionToken();
     const address = parsed.address.toLowerCase();
     await repo.putSession({ tokenHash: hashToken(token), address, expiresAt: now() + SESSION_MS });
-    const secure = siweOrigin(request.headers.get("origin"), env)?.secure === true;
+    const secure =
+      siweIsProduction(env) || siweOrigin(request.headers.get("origin"), env)?.secure === true;
     return json(
       200,
       { address },
@@ -409,7 +416,8 @@ export function createSocialApp(deps: Deps = {}) {
     const repo = await store();
     const token = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
     if (repo && token) await repo.deleteSession(hashToken(token));
-    const secure = siweOrigin(request.headers.get("origin"), env)?.secure === true;
+    const secure =
+      siweIsProduction(env) || siweOrigin(request.headers.get("origin"), env)?.secure === true;
     return json(200, { ok: true }, { "set-cookie": sessionCookie("", 0, secure) });
   }
 

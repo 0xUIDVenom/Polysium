@@ -15,6 +15,10 @@ const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 const DOT_TRICK = /\[\s*\.\s*\]|\(\s*\.\s*\)|\{\s*\.\s*\}|\[\s*dot\s*\]|\(\s*dot\s*\)|\s+dot\s+/gi;
 const DOMAIN =
   /(?:https?:\/\/|www\.)\S+|\b(?!\d+(?:\.\d+)+\b)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)*\.[a-z]{2,24}(?:\/\S*)?/gi;
+/** Collapse "name . app" only when the label after the dot is a real TLD. */
+const TLD =
+  "com|app|io|xyz|net|org|fun|gg|co|me|finance|exchange|info|biz|dev|link|ly|cc|tv|ai|sh|top|site|online|club|live|news|pro|cash|market|click|crypto|eth|pw|tk|ml|ga|cf|gq|ws|network|trading|bet|world|page|money|trade|fi|uk|us|de";
+const TLD_DOT = new RegExp(String.raw`\s*\.\s*(?=(?:${TLD})(?![a-z0-9]))`, "gi");
 
 export function hasProfanity(text: string): boolean {
   const lowered = text.toLowerCase();
@@ -38,7 +42,8 @@ function neutralizeLinks(input: string): string {
     .replace(/[\u2024\u02D9]/g, ".")
     .replace(/hxxps/gi, "https")
     .replace(/hxxp/gi, "http")
-    .replace(DOT_TRICK, ".");
+    .replace(DOT_TRICK, ".")
+    .replace(TLD_DOT, ".");
   return text
     .replace(DOMAIN, "[link removed]")
     .replace(/\b0x[a-fA-F0-9]{40}\b/g, "[address removed]");

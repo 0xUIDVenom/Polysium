@@ -468,6 +468,10 @@ describe("wallet session", () => {
       "polysium.app",
       "www.polysium.app",
     ]);
+    assert.deepEqual(siweDomains({ NODE_ENV: "production" } as NodeJS.ProcessEnv), [
+      "polysium.app",
+      "www.polysium.app",
+    ]);
     const account = privateKeyToAccount(generatePrivateKey());
     const relayed = await app.handle(
       call("/api/social/auth/nonce", {
@@ -498,10 +502,30 @@ describe("wallet session", () => {
       }),
     );
     assert.equal(issuedRes.status, 200);
+    assert.match(issuedRes.headers.get("set-cookie") ?? "", /Secure/);
     const issued = (await issuedRes.json()) as { message: string };
     assert.match(issued.message, /^polysium\.app wants you to sign in/m);
     assert.match(issued.message, /^URI: https:\/\/polysium\.app$/m);
     assert.doesNotMatch(issued.message, /evil\.example/);
+
+    const plain = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: { ...CSRF, origin: "http://polysium.app" },
+        body: { address: account.address },
+      }),
+    );
+    assert.ok(plain.status >= 400 && plain.status < 500);
+    const signature = await account.signMessage({ message: issued.message });
+    const downgraded = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: { ...CSRF, origin: "http://polysium.app" },
+        cookie: preCookie(issuedRes),
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.ok(downgraded.status >= 400 && downgraded.status < 500);
   });
 
   it("keeps the session cookie httpOnly even when the flag helper is called directly", () => {

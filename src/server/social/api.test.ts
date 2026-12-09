@@ -466,7 +466,9 @@ describe("social API", () => {
     assert.equal(sanitizeText("see example[.]com/phish", 200).text, "see [link removed]");
     assert.equal(sanitizeText("see example\uFF0Ecom/phish", 200).text, "see [link removed]");
     assert.equal(sanitizeText("see evil\u2024com/phish", 200).text, "see [link removed]");
-    assert.equal(sanitizeText("see evil . com/phish", 200).text, "see evil . com/phish");
+    assert.equal(sanitizeText("see evil . com/phish", 200).text, "see [link removed]");
+    assert.equal(sanitizeText("go polysium . app/claim now", 200).text, "go [link removed] now");
+    assert.equal(sanitizeText("go evil .com now", 200).text, "go [link removed] now");
     assert.equal(sanitizeText("gm. LFG", 200).text, "gm. LFG");
     assert.equal(sanitizeText("Ends at 5. PM", 200).text, "Ends at 5. PM");
     assert.equal(sanitizeText("go bit.ly/abc now", 200).text, "go [link removed] now");
