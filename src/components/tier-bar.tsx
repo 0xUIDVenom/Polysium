@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { TIERS, type Tier } from "@/config/tiers";
+import { chainTarget, exchangeConfigured } from "@/lib/chains";
 import { formatQuote, useTierStats, type TierStats } from "@/lib/tier-stats";
+import deployed from "../../public/deployments/99901.json";
 
 const vaultLive = import.meta.env.VITE_VAULT_FEES_LIVE === "true";
 
@@ -9,23 +11,27 @@ export function TierBar() {
   const [open, setOpen] = useState(false);
   const current = TIERS.find((tier) => tier.live) ?? TIERS[0];
   const next = TIERS.find((tier) => tier.id === (current?.id ?? 0) + 1) ?? null;
+  const hypeOpen = deployed.markets?.length ?? 0;
+  const hypeLive = chainTarget === "mainnet" && exchangeConfigured && current?.id === 0 && hypeOpen > 0;
+  const hypeNote = hypeLive ? `${hypeOpen} of ${deployed.hypePlanned ?? 4} HYPE markets open. Others coming.` : "";
   const stats = query.data;
   const progress = stats?.status === "ready" && next ? bothProgress(stats.tvl, stats.volume, next) : null;
 
   return (
     <div className="border-t border-line bg-bg">
       <div className="mx-auto hidden h-11 max-w-7xl items-center gap-3 px-4 text-xs sm:flex">
-        <p className="shrink-0 font-semibold text-fg">Tier {current?.id} · {current?.name}</p>
+        <p className="shrink-0 font-semibold text-fg">Tier {current?.id} · {current?.name}{hypeLive ? " live" : ""}</p>
         <Track pct={progress?.pct ?? 0} text={valuetext(stats, next, progress)} loading={query.isPending} />
         <p className="min-w-0 truncate text-muted">{label(stats, next, query.isPending)}</p>
         <p className="shrink-0 text-faint">{vaultLive ? "Vault fees: live read is not wired" : "Vault fees: coming after audit"}</p>
         <button className="ml-auto min-h-11 shrink-0 px-2 font-semibold text-glow" onClick={() => setOpen(true)}>How tiers work</button>
       </div>
       <button className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-xs sm:hidden" onClick={() => setOpen(true)}>
-        <span className="shrink-0 font-semibold">Tier {current?.id}</span>
+        <span className="shrink-0 font-semibold">Tier {current?.id}{hypeLive ? " · HYPE live" : ""}</span>
         <Track pct={progress?.pct ?? 0} text={valuetext(stats, next, progress)} loading={query.isPending} />
         <span className="shrink-0 tabular-nums text-muted">{query.isPending ? "" : progress ? `${Math.round(progress.pct)}%` : "—"}</span>
       </button>
+      {hypeNote ? <p className="mx-auto max-w-7xl px-4 pb-2 text-xs text-muted">{hypeNote}</p> : null}
       {open ? <Sheet onClose={() => setOpen(false)} stats={stats} pending={query.isPending} onRetry={() => void query.refetch()} /> : null}
     </div>
   );

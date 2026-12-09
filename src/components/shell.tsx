@@ -305,8 +305,8 @@ function Frame({ children }: { children: ReactNode }) {
             <a className="hover:text-fg" href={explorer} target="_blank" rel="noreferrer">
               Explorer
             </a>
-            <a className="hover:text-fg" href="https://x.com/0xPolysium" target="_blank" rel="noreferrer">
-              @0xPolysium
+            <a className="hover:text-fg" href="https://x.com/0x_Polysium" target="_blank" rel="noreferrer">
+              @0x_Polysium
             </a>
           </nav>
         </div>

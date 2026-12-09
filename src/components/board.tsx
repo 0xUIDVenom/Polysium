@@ -114,7 +114,8 @@ export function HomeBoard() {
   const [topic, setTopic] = useState("all");
   const [feature, setFeature] = useState(0);
   const [query, setQuery] = useState("");
-  const featuredPool = markets.filter((market) => market.layout === "sports" || market.layout === "multi" || market.id.startsWith("btc")).slice(0, 5);
+  const special = markets.filter((market) => market.layout === "sports" || market.layout === "multi" || market.id.startsWith("btc")).slice(0, 5);
+  const featuredPool = special.length ? special : markets.slice(0, 2);
   const featured = featuredPool[feature % Math.max(1, featuredPool.length)];
   const chips = ["all", ...Array.from(new Set(markets.map((market) => market.category)))];
   const grid = markets.filter((market) => {

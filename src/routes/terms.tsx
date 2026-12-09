@@ -21,7 +21,7 @@ function TermsPage() {
           This page is a working draft and is not legal advice. Counsel has not reviewed it. The full draft lives in the repository at docs/team/terms.md.
         </p>
         <p className="mt-3">Polysium is beta software. No outside review of these contracts is published. A share can pay 0. The resolver is a team-controlled address. There is no dispute module. The team can pause trading. Caps limit size. They do not prevent loss inside the cap.</p>
-        <p className="mt-3">You use your own wallet. Polysium does not hold your keys and will not ask for a seed phrase. The only official X account is @0xPolysium.</p>
+        <p className="mt-3">You use your own wallet. Polysium does not hold your keys and will not ask for a seed phrase. The only official X account is @0x_Polysium.</p>
       </article>
     </Shell>
   );

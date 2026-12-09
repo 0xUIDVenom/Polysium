@@ -23,4 +23,4 @@ The trading fee is 0. There is no fee setter. Gas is HYPE, paid to the network.
 ## Risks
 Bugs can lose funds. A share can pay 0. The resolver can be wrong or compromised. Liquidity can be thin. Elysium can halt. The collateral token can lose value. The mainnet collateral address is not decided; USDC on Elysium is the candidate and must be confirmed by the owner.
 
-Official X account: @0xPolysium. Polysium will not ask for a seed phrase.
+Official X account: @0x_Polysium. Polysium will not ask for a seed phrase.

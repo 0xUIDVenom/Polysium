@@ -23,6 +23,8 @@ export const Route = createRootRoute({
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Polysium" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:site", content: "@0x_Polysium" },
+      { name: "twitter:creator", content: "@0x_Polysium" },
       { name: "twitter:title", content: "Polysium" },
       { name: "twitter:description", content: "The prediction market for Elysium." },
       { name: "twitter:image", content: "https://polysium.app/og.png" },

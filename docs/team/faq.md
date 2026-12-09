@@ -61,9 +61,9 @@ The owner can pause trading and new markets. Redeem still works while paused.
 No. You trade from your own wallet.
 
 **How do I avoid scams?**
-Only use polysium.app and the contract addresses in the docs. We never ask for your seed phrase. The only official X account is @0xPolysium.
+Only use polysium.app and the contract addresses in the docs. We never ask for your seed phrase. The only official X account is @0x_Polysium.
 
 ## Other products
 
 **What about Perps, Pro and Combos?**
-They are not available yet. They are labeled Coming soon. The button goes to https://x.com/0xPolysium. There is no email form.
+They are not available yet. They are labeled Coming soon. The button goes to https://x.com/0x_Polysium. There is no email form.

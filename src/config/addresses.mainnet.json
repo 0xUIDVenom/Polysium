@@ -5,8 +5,8 @@
   "contracts": [
     {
       "name": "Exchange",
-      "address": "",
-      "note": "pending deploy"
+      "address": "0x0888f39239835bc91ec82a70f74dd6dff9a073fe",
+      "note": "deployed"
     },
     {
       "name": "USDC",

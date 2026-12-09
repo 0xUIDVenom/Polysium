@@ -1,5 +1,6 @@
 import { createPublicClient, formatUnits, http, parseAbiItem, zeroAddress, type Address } from "viem";
 import { activeChain, deployBlock, exchangeAddress, quoteAddress, rpcUrl } from "@/lib/chains";
+import deployed from "../../public/deployments/99901.json";
 import { exchangeAbi } from "@/lib/exchange-abi";
 import type { Market, Outcome, Tone } from "@/lib/markets";
 
@@ -66,6 +67,11 @@ function summaryOf(raw: Summary | readonly unknown[]): Summary {
   };
 }
 
+function slugFor(onchainId: number) {
+  const rows = deployed.markets ?? [];
+  return rows.find((row) => row.onchainId === onchainId)?.id ?? String(onchainId);
+}
+
 function percent(wad: bigint): number {
   return Math.round((Number(wad) / 1e16) * 10) / 10;
 }
@@ -97,7 +103,7 @@ export function mapChainMarket(
     };
   });
   return {
-    id: String(id),
+    id: slugFor(id),
     onchainId: id,
     title: summary.question,
     category: summary.category || "crypto",

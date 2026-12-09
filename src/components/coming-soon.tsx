@@ -11,12 +11,12 @@ export function ComingSoonPage({ title, body }: { title: string; body: string })
         <h1 className="mt-2 text-3xl font-semibold">{title}</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">{body}</p>
         <a
-          href="https://x.com/0xPolysium"
+          href="https://x.com/0x_Polysium"
           target="_blank"
           rel="noreferrer"
           className="mt-6 inline-flex h-11 items-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-ink"
         >
-          Follow @0xPolysium on X
+          Follow @0x_Polysium on X
         </a>
         <Link to="/" className="mt-3 text-sm font-semibold text-muted hover:text-fg">
           Back to markets

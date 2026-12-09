@@ -1,3 +1,4 @@
 {
-  "installCommand": "npm install --omit=dev --no-audit --no-fund"
+  "installCommand": "npm ci --legacy-peer-deps",
+  "buildCommand": "VITE_DEMO=false VITE_CHAIN=mainnet VITE_ELYSIUM_RPC_URL=https://rpc.elysium.kinetiq.xyz npm run build"
 }

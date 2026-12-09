@@ -1,9 +1,22 @@
 {
   "chainId": 99901,
-  "exchange": "",
-  "quote": "",
-  "feeRecipient": "",
-  "resolver": "",
-  "owner": "",
-  "deployBlock": "0"
+  "exchange": "0x0888f39239835bc91ec82a70f74dd6dff9a073fe",
+  "quote": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+  "feeRecipient": "0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd",
+  "resolver": "0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd",
+  "owner": "0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd",
+  "deployBlock": "20517842",
+  "hypePlanned": 4,
+  "markets": [
+    {
+      "id": "hype-ge-60-dec22",
+      "onchainId": 0,
+      "question": "Will HYPE be at or above $60 at 16:00 UTC on Dec 22, 2026?"
+    },
+    {
+      "id": "hype-ge-58-dec31",
+      "onchainId": 1,
+      "question": "Will HYPE be at or above $58 at 16:00 UTC on Dec 31, 2026?"
+    }
+  ]
 }

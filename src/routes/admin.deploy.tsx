@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, toHex } from "viem";
 import { Shell } from "@/components/shell";
-import { elysium } from "@/lib/chains";
+import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
 import {
   GAS_UNITS,
   LAUNCH_CHAIN_ID,
@@ -106,8 +106,8 @@ function DeployPage() {
   const [marketCap, setMarketCap] = useState("400000000");
   const [walletCap, setWalletCap] = useState("10000000");
   const [globalCap, setGlobalCap] = useState("2000000000");
-  const [exchange, setExchange] = useState("");
-  const [deployBlock, setDeployBlock] = useState("0");
+  const [exchange, setExchange] = useState<string>(recordedExchange);
+  const [deployBlock, setDeployBlock] = useState(recordedExchange ? recordedBlock.toString() : "0");
   const [created, setCreated] = useState<SavedMarket[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -126,7 +126,11 @@ function DeployPage() {
     setHasRabby(Boolean(rabbyProvider()));
     try {
       const saved = JSON.parse(localStorage.getItem(STORE) || "null") as Saved | null;
-      if (saved?.exchange) {
+      if (recordedExchange) {
+        setExchange(recordedExchange);
+        setDeployBlock(recordedBlock.toString());
+        if (saved?.exchange && same(saved.exchange, recordedExchange)) setCreated(saved.markets ?? []);
+      } else if (saved?.exchange) {
         setExchange(saved.exchange);
         setDeployBlock(saved.deployBlock || "0");
         setCreated(saved.markets ?? []);
@@ -379,7 +383,12 @@ function DeployPage() {
   return (
     <Shell>
       <article className="mx-auto max-w-2xl">
-        <p className="text-xs font-semibold tracking-wide text-[#c5ceff] uppercase">Owner only</p>
+        {recordedExchange ? (
+          <p className="rounded-xl border border-[#8B9CFF]/40 bg-[#8B9CFF]/10 px-4 py-3 text-sm font-semibold text-fg">
+            Already deployed: {recordedExchange.slice(0, 6)}…
+          </p>
+        ) : null}
+        <p className="mt-4 text-xs font-semibold tracking-wide text-[#c5ceff] uppercase">Owner only</p>
         <h1 className="mt-2 text-3xl font-semibold text-fg">Deploy the first two markets</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">
           Sign each step in Rabby with {LAUNCH_OWNER}. This page is not in the nav. The contract owner, the resolver, and the fee recipient are the connected address. The seed floor is $40 so both markets fit in the USDC balance.
