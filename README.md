@@ -178,20 +178,20 @@ Details: `docs/DEPLOY-MAINNET.md` and `docs/DEPLOY.md`. No key, seed phrase, or 
 
 ## Security
 
-The exchange in [PR #1](https://github.com/0xUIDVenom/Polysium/pull/1) was audited. The fixes are in `contracts/src/PolysiumExchange.sol` and locked in by `contracts/test/AuditPoC.t.sol` (AUD-2) and `contracts/test/ReviewPoC.t.sol`. A separate audit report is not in this repository.
+[PR #1](https://github.com/0xUIDVenom/Polysium/pull/1) passed an internal security review; fixes N-06 to N-09 are listed below. There was no external audit. The changes are in `contracts/src/PolysiumExchange.sol` and covered by `contracts/test/AuditPoC.t.sol` and `contracts/test/ReviewPoC.t.sol`.
 
-Fixes from that review:
+Fixes from that internal security review:
 
-- **H-01.** A buy or split at or after `endTime` reverts with `Closed`. A late trade cannot buy the seed after the market should be shut.
-- **`closeMarket`.** The owner or the resolver can set `endTime` to now, so a decided market can be settled without a window of trading at a stale price. `settle` still reverts with `TooEarly` before `endTime`.
-- **`voidMarket` on an unknown id** reverts with `BadStatus`, so it cannot consume market id 0.
-- **Pause.** Buys and splits revert. Sells, merges, and redeems stay available, so a pause is not a trap.
-- **Void payout.** A void pays `1/N` per share and charges no fee.
-- **Fees, on a future redeploy.** A non-zero fee is credited to `feesOwed` and withdrawn with `claimFees`. Sell and redeem do not push tokens to the fee recipient, so a reverting recipient cannot freeze an exit. This deployment rejects any fee above 0.
+- **N-06.** Selling an entire outcome position does not brick `priceWad` or `outcomeBoard` (`test_PoC_fullLiquidityRemoval`). An open market has no `removeLiquidity`. The seed inventory redeems after settle or void.
+- **N-07.** `voidMarket` on an unknown id reverts with `BadStatus`, so it cannot consume market id 0 (`test_PoC_voidNonexistentBricksFutureMarket`).
+- **N-08.** A pause blocks new buys and splits. Merge still succeeds, so a pause does not trap a complete set (`test_PoC_pauseBlocksExit`). Sells and redeems stay open as well.
+- **N-09.** A void pays `1/N` per share and charges no fee (`test_PoC_feeOnVoid`).
 
-Still pending audit, and not part of the live exchange:
+The same review also closed **H-01**. A buy or split at or after `endTime` reverts with `Closed`, so a late trade cannot buy the seed. `closeMarket` lets the owner or the resolver set `endTime` to now. `settle` still reverts with `TooEarly` before that. On a future redeploy, a non-zero fee is credited to `feesOwed` and withdrawn with `claimFees`. Sell and redeem do not push tokens to the fee recipient. This deployment rejects any fee above 0.
 
-- **Vault.** Not deployed. The app copy says vault fees come after an audit. Trades settle against the exchange's own USDC balance.
+Still pending an internal security review, and not part of the live exchange:
+
+- **Vault.** Not deployed. The in-app line says vault fees come later. Trades settle against the exchange's own USDC balance.
 - **Fee sink.** Not deployed. The fee recipient is an address on the exchange, and the fee is 0.
 - **New rounds.** Five-minute Up/Down markets are not on mainnet. They were outside the PR #1 review.
 
@@ -207,9 +207,9 @@ Other risks:
 
 These are not live, and none of them pay a yield.
 
-- **Five-minute rounds.** Up/Down windows are in `deployments/markets-99901.json` with `updown: true`. Creating them requires `INCLUDE_UPDOWN=true` on a later deploy, after their own audit.
+- **Five-minute rounds.** Up/Down windows are in `deployments/markets-99901.json` with `updown: true`. Creating them requires `INCLUDE_UPDOWN=true` on a later deploy, after their own internal security review.
 - **In-app swap.** Buy quote token inside the app. Not in this deployment.
-- **Vault.** Only after that contract is audited. The exchange does not route trades through one today.
+- **Vault.** Only after that contract passes an internal security review. The exchange does not route trades through one today.
 - **Parlays.** The Combos page is a coming-soon placeholder. A parlay would pay only if every leg is correct. It does not trade.
 
 ## Disclaimer
