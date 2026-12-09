@@ -110,35 +110,54 @@ export function mergeOwnTrade<T extends { tx: string }>(rows: readonly T[], own:
   return [own, ...rows];
 }
 
-export function isRangeLimit(err: unknown): boolean {
+function errText(err: unknown): string {
   const details = (err as { details?: string; shortMessage?: string } | null)?.details ?? "";
   const short = (err as { shortMessage?: string } | null)?.shortMessage ?? "";
   const message = err instanceof Error ? err.message : String(err ?? "");
-  return /range|too many|exceed|block range|query returned more|log limit|response size/i.test(`${message} ${short} ${details}`);
+  return `${message} ${short} ${details}`;
 }
 
-/** Fetch logs in windows. Splits when the span is above `maxSpan`, and again if the RPC rejects the range. */
+export function isRangeLimit(err: unknown): boolean {
+  return /block range|too many (logs|blocks|results)|query returned more|log limit|response size/i.test(errText(err));
+}
+
+/** A quota or rate-limit "exceed" error. Splitting the range would double the calls. */
+export function isRateLimit(err: unknown): boolean {
+  if (isRangeLimit(err)) return false;
+  return /rate limit|too many requests|\b429\b|compute units|quota|exceed/i.test(errText(err));
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Fetch logs in windows. A rate-limit exceed backs off and retries once. A block-range limit splits. */
 export async function readBlockRange<T>(
   from: bigint,
   to: bigint,
   fetchRange: (from: bigint, to: bigint) => Promise<T[]>,
   maxSpan: bigint,
+  backoffMs = 400,
 ): Promise<T[]> {
   if (to < from || maxSpan < 1n) return [];
   const span = to - from + 1n;
   if (span > maxSpan) {
     const mid = from + span / 2n - 1n;
-    const left = await readBlockRange(from, mid, fetchRange, maxSpan);
-    const right = await readBlockRange(mid + 1n, to, fetchRange, maxSpan);
+    const left = await readBlockRange(from, mid, fetchRange, maxSpan, backoffMs);
+    const right = await readBlockRange(mid + 1n, to, fetchRange, maxSpan, backoffMs);
     return [...left, ...right];
   }
   try {
     return await fetchRange(from, to);
   } catch (err) {
+    if (isRateLimit(err)) {
+      await wait(backoffMs);
+      return fetchRange(from, to);
+    }
     if (span <= 1n || !isRangeLimit(err)) throw err;
     const mid = from + span / 2n - 1n;
-    const left = await readBlockRange(from, mid, fetchRange, maxSpan);
-    const right = await readBlockRange(mid + 1n, to, fetchRange, maxSpan);
+    const left = await readBlockRange(from, mid, fetchRange, maxSpan, backoffMs);
+    const right = await readBlockRange(mid + 1n, to, fetchRange, maxSpan, backoffMs);
     return [...left, ...right];
   }
 }
