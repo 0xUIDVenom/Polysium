@@ -1,6 +1,8 @@
 import { createConfig, http, injected } from "wagmi";
 import { walletConnect } from "wagmi/connectors";
 import { activeChain, elysium, elysiumTestnet, rpcUrl, walletConnectProjectId } from "@/lib/chains";
+import { sourceChains } from "@/lib/zerox-chains";
+import { sourceTransports } from "@/lib/zerox-transports";
 
 type Ethereumish = {
   isMetaMask?: boolean;
@@ -73,11 +75,12 @@ const testnetRpc = activeChain.id === elysiumTestnet.id ? rpcUrl : elysiumTestne
 const mainnetRpc = activeChain.id === elysium.id ? rpcUrl : elysium.rpcUrls.default.http[0];
 
 export const wagmiConfig = createConfig({
-  chains: [elysiumTestnet, elysium],
+  chains: [elysiumTestnet, elysium, ...sourceChains],
   connectors,
   transports: {
     [elysiumTestnet.id]: http(testnetRpc),
     [elysium.id]: http(mainnetRpc),
+    ...sourceTransports,
   },
   ssr: true,
 });

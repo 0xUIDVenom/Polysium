@@ -2,6 +2,7 @@ import { usePrivy } from "@privy-io/react-auth";
 import { useAccount, useDisconnect } from "wagmi";
 import { Link } from "@tanstack/react-router";
 import { ConnectButton } from "@/components/connect-button";
+import { useDepositDialog } from "@/lib/deposit";
 export function solanaAddress(user: { linkedAccounts: { type: string; address?: string; chainType?: string }[] } | null) {
   const row = user?.linkedAccounts.find((account) => account.type === "wallet" && account.chainType === "solana");
   return row?.address ?? "";
@@ -19,6 +20,7 @@ export function PrivyAccount({
   const { ready, authenticated, login, logout, user } = usePrivy();
   const { address } = useAccount();
   const { disconnect } = useDisconnect();
+  const setDepositOpen = useDepositDialog((s) => s.setOpen);
   const solana = solanaAddress(user);
 
   if (!ready) {
@@ -56,6 +58,16 @@ export function PrivyAccount({
               View on explorer
             </a>
           ) : null}
+          <button
+            type="button"
+            className="block w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2"
+            onClick={() => {
+              setOpen(false);
+              setDepositOpen(true);
+            }}
+          >
+            Deposit
+          </button>
           <Link to="/portfolio" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setOpen(false)}>
             Portfolio
           </Link>

@@ -12,6 +12,8 @@ import { namedWallets } from "@/lib/wagmi";
 import { Mark } from "@/components/mark";
 import { PrivyAccount } from "@/components/privy-account";
 import { ConnectButton } from "@/components/connect-button";
+import { DepositDialog } from "@/components/deposit-dialog";
+import { useDepositDialog } from "@/lib/deposit";
 import { GitHubIcon, XIcon } from "@/components/brand-icons";
 import { GITHUB_URL } from "@/lib/public-links";
 import { LaunchMarks } from "@/components/launch-status";
@@ -42,6 +44,7 @@ function Frame({ children }: { children: ReactNode }) {
   const { switchChain } = useSwitchChain();
   const connectOpen = useConnectDialog((s) => s.open);
   const setConnectOpen = useConnectDialog((s) => s.setOpen);
+  const setDepositOpen = useDepositDialog((s) => s.setOpen);
   const [q, setQ] = useState("");
   const [nav, setNav] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -129,6 +132,13 @@ function Frame({ children }: { children: ReactNode }) {
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
             <CollateralBalance />
+            <button
+              type="button"
+              onClick={() => setDepositOpen(true)}
+              className="inline-flex h-10 items-center rounded-full border border-line px-3 text-sm font-semibold"
+            >
+              Deposit
+            </button>
             {wrongNetwork ? (
               <button
                 onClick={() => switchChain({ chainId: activeChain.id })}
@@ -165,6 +175,16 @@ function Frame({ children }: { children: ReactNode }) {
                     >
                       View on explorer
                     </a>
+                    <button
+                      type="button"
+                      className="block w-full rounded-lg px-3 py-2 text-left hover:bg-surface-2"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        setDepositOpen(true);
+                      }}
+                    >
+                      Deposit
+                    </button>
                     <Link to="/portfolio" className="block rounded-lg px-3 py-2 hover:bg-surface-2" onClick={() => setAccountOpen(false)}>
                       Portfolio
                     </Link>
@@ -207,6 +227,16 @@ function Frame({ children }: { children: ReactNode }) {
         </div>
         {nav ? (
           <div className="max-h-[70vh] space-y-1 overflow-y-auto border-t border-line px-4 py-3 md:hidden">
+            <button
+              type="button"
+              className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold"
+              onClick={() => {
+                setNav(false);
+                setDepositOpen(true);
+              }}
+            >
+              Deposit
+            </button>
             <Link to="/" className="block rounded-xl px-3 py-3 text-sm font-semibold" onClick={() => setNav(false)}>
               Markets
             </Link>
@@ -376,6 +406,7 @@ function Frame({ children }: { children: ReactNode }) {
         </div>
       </footer>
       {connectOpen ? <ConnectCard onClose={() => setConnectOpen(false)} /> : null}
+      <DepositDialog />
     </div>
   );
 }

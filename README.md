@@ -153,6 +153,7 @@ npm run build        # production build also runs the database migrate script
 | `VITE_WALLETCONNECT_PROJECT_ID` | Optional. Empty keeps WalletConnect off. |
 | `VITE_AUTH_ENABLED` | Stays `false` for this beta. |
 | `VITE_USE_PARTNER_LOGOS` | Official HYPE and Kinetiq marks. Off until permission is confirmed. |
+| `ZEROX_API_KEY` | Server-only 0x key for `/api/zerox`. Not a `VITE_` variable, so it never ships in the client bundle. Leave it empty in git. |
 
 Foundry tests need `forge-std` (it is gitignored under `contracts/lib`):
 
@@ -162,7 +163,13 @@ forge install foundry-rs/forge-std
 forge test
 ```
 
-`npm test` runs the Node tests under `scripts/` and `src/lib/` (catalog, age gate, social score, auth helpers). CI (`.github/workflows/ci.yml`) runs `npm ci`, then `VITE_DEMO=false VITE_CHAIN=mainnet npm run build`, then `node scripts/check-demo-bundle.mjs`.
+`npm test` runs the Node tests under `scripts/` and `src/lib/` (catalog, age gate, social score, auth helpers, and the 0x proxy). CI (`.github/workflows/ci.yml`) runs `npm ci`, then `VITE_DEMO=false VITE_CHAIN=mainnet npm run build`, then `node scripts/check-demo-bundle.mjs`.
+
+## Deposit
+
+Deposit swaps a token the wallet already holds into Elysium USDC (`0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`). Same-chain swaps on Elysium use the 0x Swap API (`/swap/allowance-holder/price` and `/swap/allowance-holder/quote`). Other chains use the Cross-Chain API (`/cross-chain/quotes` and `/cross-chain/status`). The browser calls `/api/zerox`. That route reads `ZEROX_API_KEY`, sends `0x-api-key` and `0x-version: v2`, and does not return the key. If 0x has no route, the panel says "Route not available". Approval is the quoted sell amount to `issues.allowance.spender` (or `allowanceTarget` when that is the spender the quote names). It is not an unlimited allowance.
+
+`npm test` includes the proxy validation tests in `src/lib/zerox-proxy.test.ts`.
 
 ## Deployment
 
