@@ -161,13 +161,39 @@ h1, h2, h3, p, a, button, span {
     transform: scale(0.7);
   }
 }
+.trade-pop {
+  animation: trade-pop 280ms ease-out;
+}
+.trade-live {
+  animation: trade-live 1.6s ease-out;
+}
+@keyframes trade-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes trade-live {
+  0% {
+    background: color-mix(in srgb, var(--color-up) 28%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .ticker-track,
   .live-pip,
   .flash-up,
   .flash-down,
   .card-lift,
-  .mark-glow {
+  .mark-glow,
+  .trade-pop,
+  .trade-live {
     animation: none;
     transition: none;
     filter: none;

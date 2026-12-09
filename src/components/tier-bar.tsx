@@ -14,7 +14,7 @@ export function TierBar() {
   const current = TIERS.find((tier) => tier.live) ?? TIERS[0];
   const next = TIERS.find((tier) => tier.id === (current?.id ?? 0) + 1) ?? null;
   const hypeLive = chainTarget === "mainnet" && exchangeConfigured && current?.id === 0;
-  const plannedKntq = plannedKntqCount(deployed.markets);
+  const plannedKntq = plannedKntqCount(deployed.planned);
   const hypeNote = hypeLive && catalog.status === "ready" ? launchOpenNote(catalog.markets, plannedKntq) : "";
   const hypeNoteMobile = hypeLive && catalog.status === "ready" ? launchOpenNoteMobile(catalog.markets, plannedKntq) : "";
   const stats = query.data;

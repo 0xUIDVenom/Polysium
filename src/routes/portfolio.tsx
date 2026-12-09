@@ -101,7 +101,7 @@ function Book() {
                   winner: market.winner,
                   outcomeIndex: index,
                   shares: outcome.shares ?? 0n,
-                }) ? <RedeemButton marketId={market.onchainId} /> : null}
+                }) ? <RedeemButton marketId={market.onchainId} outcome={outcome.name} shares={outcome.shares ?? 0n} /> : null}
                 {!market.settled && !market.voided ? (
                   <p className="text-xs text-faint tabular-nums">Mark {Math.round(outcome.price)}¢</p>
                 ) : null}

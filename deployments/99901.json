@@ -20,15 +20,15 @@
       "id": "hype-ge-58-dec31",
       "onchainId": 1,
       "question": "Will HYPE be at or above $58 at 16:00 UTC on Dec 31, 2026?"
-    },
+    }
+  ],
+  "planned": [
     {
       "id": "kntq-above-020-dec31",
-      "onchainId": 2,
       "question": "Will KNTQ trade above $0.20 on Dec 31, 2026 at 16:00 UTC?"
     },
     {
       "id": "kntq-above-015-dec31",
-      "onchainId": 3,
       "question": "Will KNTQ trade above $0.15 on Dec 31, 2026 at 16:00 UTC?"
     }
   ]

@@ -5,6 +5,7 @@ import { exchangeAbi } from "@/lib/exchange-abi";
 import type { Market, Outcome, Tone } from "@/lib/markets";
 import mirrorRows from "../../deployments/hip4-mirrors.json";
 import { hip4Question, mirrorAppUrl, parseDescription, resolutionSource, type Hip4MirrorRecord } from "@/lib/hip4";
+import { isListedSummary } from "@/lib/listed-markets";
 
 export const publicClient = createPublicClient({
   chain: activeChain,
@@ -71,10 +72,11 @@ function summaryOf(raw: Summary | readonly unknown[]): Summary {
 }
 
 function slugFor(onchainId: number, question = "") {
-  const rows = deployed.markets ?? [];
-  const byQuestion = question ? rows.find((row) => row.question === question) : undefined;
+  const live = deployed.markets ?? [];
+  const planned = deployed.planned ?? [];
+  const byQuestion = question ? [...live, ...planned].find((row) => row.question === question) : undefined;
   if (byQuestion) return byQuestion.id;
-  return rows.find((row) => row.onchainId === onchainId)?.id ?? String(onchainId);
+  return live.find((row) => row.onchainId === onchainId)?.id ?? String(onchainId);
 }
 
 function hip4For(onchainId: number, question: string): Market["hip4"] | undefined {
@@ -176,6 +178,7 @@ export async function readBoard(user: Address = zeroAddress): Promise<Market[]> 
   const markets: Market[] = [];
   for (let i = 0; i < n; i++) {
     const summary = rows[i * 2] as Summary;
+    if (!isListedSummary(summary)) continue;
     const board = rows[i * 2 + 1] as readonly [readonly string[], readonly bigint[], readonly bigint[], readonly bigint[]];
     markets.push(mapChainMarket(i, summary, board[0], board[1], board[2]));
   }
