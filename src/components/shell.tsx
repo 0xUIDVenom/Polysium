@@ -90,7 +90,7 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-bg text-fg pb-16 md:pb-0">
       <header className="contents md:sticky md:top-0 md:z-40 md:block md:border-b md:border-line md:bg-bg/95 md:backdrop-blur">
         <div className="border-b border-line">
-          <div className="mx-auto flex min-w-0 max-w-7xl items-center overflow-hidden px-4 py-1.5">
+          <div className="no-scrollbar mx-auto flex min-w-0 max-w-7xl items-center overflow-x-auto px-4 py-1.5 md:overflow-hidden">
             <LaunchMarks token />
           </div>
         </div>
