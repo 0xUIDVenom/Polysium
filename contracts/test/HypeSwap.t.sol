@@ -333,15 +333,34 @@ contract HypeSwapTest is Test {
         assertGt(ex.balanceOf(ex.tokenId(id, 0), bob), 0);
     }
 
-    function test_reserveForwardsOnlyToAContract() public {
+    function test_forwardWaitsTwoDays() public {
         usdc.mint(address(reserve), 8 * UNIT);
         vm.expectRevert(FeeReserve.NotAContract.selector);
-        reserve.forward(bob);
+        reserve.proposeForward(bob);
+
         FeeReserve next = new FeeReserve(address(usdc), address(this));
-        reserve.forward(address(next));
+        reserve.proposeForward(address(next));
+        vm.expectRevert(FeeReserve.TooEarly.selector);
+        reserve.applyForward();
+        vm.warp(block.timestamp + reserve.CHANGE_DELAY() - 1);
+        vm.expectRevert(FeeReserve.TooEarly.selector);
+        reserve.applyForward();
+        vm.warp(block.timestamp + 1);
+        reserve.applyForward();
         assertEq(usdc.balanceOf(address(reserve)), 0);
         assertEq(usdc.balanceOf(address(next)), 8 * UNIT);
         assertEq(usdc.balanceOf(bob), 0);
+        assertEq(reserve.CHANGE_DELAY(), swapper.CHANGE_DELAY());
+    }
+
+    function test_renounceOwnershipReverts() public {
+        vm.expectRevert(HypeSwap.RenounceDisabled.selector);
+        swapper.renounceOwnership();
+        assertEq(swapper.owner(), address(this));
+
+        vm.expectRevert(FeeReserve.RenounceDisabled.selector);
+        reserve.renounceOwnership();
+        assertEq(reserve.owner(), address(this));
     }
 }
 

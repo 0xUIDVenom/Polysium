@@ -31,6 +31,19 @@ const MARKETS = launchMarkets();
 const ABI = exchangeDeployArtifact.abi as Abi;
 const reserveArtifact = swapDeploy.feeReserve as { bytecode: `0x${string}`; abi: Abi };
 const helperArtifact = swapDeploy.hypeSwap as { bytecode: `0x${string}`; abi: Abi };
+const ownerAbi = [
+  {
+    type: "function",
+    name: "owner",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+] as const;
+
+function isAddress(value: string): value is Address {
+  return /^0x[a-fA-F0-9]{40}$/.test(value);
+}
 const ZERO = "0x0000000000000000000000000000000000000000";
 const STORE = "polysium.admin-deploy.v1";
 
@@ -122,6 +135,9 @@ function DeployPage() {
   const [feeReserve, setFeeReserve] = useState("");
   const [swapHelper, setSwapHelper] = useState("");
   const [safeOwner, setSafeOwner] = useState("");
+  const [ownerCode, setOwnerCode] = useState<"idle" | "checking" | "safe" | "eoa" | "unread">("idle");
+  const [reserveOwnerRead, setReserveOwnerRead] = useState("");
+  const [swapOwnerRead, setSwapOwnerRead] = useState("");
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
   const ownerOk = same(account, LAUNCH_OWNER);
@@ -150,6 +166,27 @@ function DeployPage() {
     void publicClient.getGasPrice().then(setGasPrice).catch(() => setGasPrice(0n));
     void publicClient.getBalance({ address: LAUNCH_OWNER }).then(setHypeBalance).catch(() => setHypeBalance(0n));
   }, []);
+
+  useEffect(() => {
+    if (!isAddress(safeOwner)) {
+      setOwnerCode("idle");
+      return;
+    }
+    let cancelled = false;
+    setOwnerCode("checking");
+    void publicClient
+      .getCode({ address: safeOwner })
+      .then((code) => {
+        if (cancelled) return;
+        setOwnerCode(code && code !== "0x" ? "safe" : "eoa");
+      })
+      .catch(() => {
+        if (!cancelled) setOwnerCode("unread");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [safeOwner]);
 
   function remember(next: Saved) {
     setExchange(next.exchange);
@@ -311,13 +348,18 @@ function DeployPage() {
     remember({ exchange, deployBlock, markets: next });
   }
 
+  async function readOwner(contract: Address) {
+    const owner = await publicClient.readContract({ address: contract, abi: ownerAbi, functionName: "owner" });
+    return String(owner);
+  }
+
   async function deployReserve() {
-    if (!/^0x[a-fA-F0-9]{40}$/.test(safeOwner)) return;
+    if (!isAddress(safeOwner) || ownerCode !== "safe") return;
     const receipt = await run("Deploy fee reserve", () =>
       wallet().deployContract({
         abi: reserveArtifact.abi,
         bytecode: reserveArtifact.bytecode,
-        args: [LAUNCH_USDC, safeOwner as Address],
+        args: [LAUNCH_USDC, safeOwner],
         chain: elysium,
         account: account as Address,
       }),
@@ -325,16 +367,18 @@ function DeployPage() {
     if (!receipt?.contractAddress) return;
     setFeeReserve(receipt.contractAddress);
     localStorage.setItem(RESERVE_STORE, receipt.contractAddress);
-    setNote(`Fee reserve ${receipt.contractAddress}. It can forward USDC only to another contract.`);
+    const owner = await readOwner(receipt.contractAddress).catch(() => "");
+    setReserveOwnerRead(owner);
+    setNote(owner ? `Fee reserve owner() is ${owner}.` : `Fee reserve ${receipt.contractAddress}.`);
   }
 
   async function deployHelper() {
-    if (!feeReserve || !/^0x[a-fA-F0-9]{40}$/.test(safeOwner)) return;
+    if (!feeReserve || !isAddress(safeOwner) || ownerCode !== "safe") return;
     const receipt = await run("Deploy HypeSwap", () =>
       wallet().deployContract({
         abi: helperArtifact.abi,
         bytecode: helperArtifact.bytecode,
-        args: [LAUNCH_USDC, SWAP_ROUTER, feeReserve as Address, safeOwner as Address],
+        args: [LAUNCH_USDC, SWAP_ROUTER, feeReserve as Address, safeOwner],
         chain: elysium,
         account: account as Address,
       }),
@@ -342,7 +386,9 @@ function DeployPage() {
     if (!receipt?.contractAddress) return;
     setSwapHelper(receipt.contractAddress);
     localStorage.setItem(HELPER_STORE, receipt.contractAddress);
-    setNote(`HypeSwap ${receipt.contractAddress}. Put it in swapHelper in the deployment JSON.`);
+    const owner = await readOwner(receipt.contractAddress).catch(() => "");
+    setSwapOwnerRead(owner);
+    setNote(owner ? `HypeSwap owner() is ${owner}.` : `HypeSwap ${receipt.contractAddress}.`);
   }
 
   async function refreshChecks() {
@@ -559,7 +605,7 @@ function DeployPage() {
               HypeSwap only swaps. Native HYPE goes through Uniswap v4 router {SWAP_ROUTER}, pool {SWAP_POOL_ID}, the hookless 0.30% HYPE/USDC pool. The contract takes 0.30% (immutable cap 1%) and sends all of it to the fee reserve, then sends the USDC to the trader. The trader buys from their own wallet, so the $10 wallet cap stays on that wallet. You sign both deploys. This page does not hold a key.
             </p>
             <p className="mt-2 text-sm text-muted">
-              The owner must be Cash's Safe. It is the owner from the first block. Fee and reserve changes wait 2 days, then the Safe applies them. A transfer of ownership waits until the new owner accepts.
+              The owner must be Cash's Safe. It is the owner from the first block. Fee, reserve, and FeeReserve payout changes wait 2 days, then the Safe applies them. A transfer of ownership waits until the new owner accepts. Renounce is disabled.
             </p>
             <label className="mt-3 block text-sm">
               <span className="font-semibold text-fg">Cash's Safe</span>
@@ -578,20 +624,28 @@ function DeployPage() {
                 className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-[#8B9CFF]"
               />
             </label>
+            {ownerCode === "checking" ? <p className="mt-2 text-sm text-muted">Reading code at that address.</p> : null}
+            {ownerCode === "eoa" ? (
+              <p className="mt-2 text-sm text-down">This address has no code. It is an EOA, not a Safe. Deploy stays off.</p>
+            ) : null}
+            {ownerCode === "safe" ? <p className="mt-2 text-sm text-up">That address has code.</p> : null}
+            {ownerCode === "unread" ? <p className="mt-2 text-sm text-down">Could not read code for that address.</p> : null}
             {account && safeOwner.toLowerCase() === account.toLowerCase() ? (
               <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be Cash's Safe.</p>
             ) : null}
             {feeReserve ? <p className="mt-2 break-all text-sm text-fg">Fee reserve {feeReserve}</p> : null}
+            {reserveOwnerRead ? <p className="mt-1 break-all text-sm text-fg">Fee reserve owner() {reserveOwnerRead}</p> : null}
             {swapHelper ? <p className="mt-2 break-all text-sm text-fg">HypeSwap {swapHelper}</p> : null}
+            {swapOwnerRead ? <p className="mt-1 break-all text-sm text-fg">HypeSwap owner() {swapOwnerRead}</p> : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <Action
-                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !/^0x[a-fA-F0-9]{40}$/.test(safeOwner)}
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || ownerCode !== "safe"}
                 onClick={() => void deployReserve()}
               >
                 Deploy fee reserve
               </Action>
               <Action
-                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !/^0x[a-fA-F0-9]{40}$/.test(safeOwner)}
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || ownerCode !== "safe"}
                 onClick={() => void deployHelper()}
               >
                 Deploy HypeSwap

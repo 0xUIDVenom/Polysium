@@ -83,6 +83,7 @@ contract HypeSwap is Ownable2Step {
     error RefundFailed();
     error TooEarly();
     error NothingPending();
+    error RenounceDisabled();
 
     event Swapped(address indexed user, uint256 hypeIn, uint256 usdcOut, uint256 fee, uint256 net);
     event FeeBpsProposed(uint16 bps, uint64 eta);
@@ -101,7 +102,7 @@ contract HypeSwap is Ownable2Step {
 
     /// @param usdc_          Elysium USDC. Must report 6 decimals.
     /// @param router_        Uniswap Universal Router bound to the Elysium v4 PoolManager.
-    /// @param reserve_       FeeReserve or a later Rounds / pool contract. Never an EOA.
+    /// @param reserve_       FeeReserve or a later Rounds / pool contract. It must have code when set.
     /// @param initialOwner_  Intended to be Cash's Safe. Becomes the owner immediately.
     constructor(address usdc_, address router_, address reserve_, address initialOwner_) Ownable(initialOwner_) {
         MAX_FEE_BPS = 100;
@@ -115,6 +116,11 @@ contract HypeSwap is Ownable2Step {
         feeReserve = reserve_;
         feeBps = DEFAULT_FEE_BPS;
         emit FeeReserveSet(reserve_);
+    }
+
+    /// @notice Ownership stays with the Safe. Renounce would freeze fee and reserve changes.
+    function renounceOwnership() public view override onlyOwner {
+        revert RenounceDisabled();
     }
 
     /// @notice Pool id for native HYPE / `usdc_` at the hardcoded 0.30% hookless key.
