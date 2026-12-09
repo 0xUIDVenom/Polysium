@@ -1,10 +1,10 @@
 import { createMarketParams, midCents, midKey, type CreateMarketParams, type RawOutcome } from "@/lib/hip4";
+import { createLru, createRateLimit } from "@/lib/hip4-cache";
 
 const INFO = "https://api.hyperliquid.xyz/info";
 const TTL_MS = 8_000;
-
-type CacheEntry = { at: number; value: unknown };
-const cache = new Map<string, CacheEntry>();
+const cache = createLru(64, TTL_MS);
+export const hip4RateLimit = createRateLimit(30, 120, 60_000);
 
 type OutcomeMeta = { outcomes?: RawOutcome[] };
 
@@ -20,7 +20,7 @@ export type Hip4Payload = {
 async function postInfo(body: unknown): Promise<unknown> {
   const key = JSON.stringify(body);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+  if (hit !== undefined) return hit;
   const response = await fetch(INFO, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -29,7 +29,7 @@ async function postInfo(body: unknown): Promise<unknown> {
   });
   if (!response.ok) throw new Error(`Hyperliquid ${response.status}`);
   const value: unknown = await response.json();
-  cache.set(key, { at: Date.now(), value });
+  cache.set(key, value);
   return value;
 }
 

@@ -1,17 +1,27 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { decodeFunctionData } from "viem";
+import { createLru, createRateLimit } from "./hip4-cache.ts";
 import {
-  MAX_PRICE_WAD,
-  MIN_PRICE_WAD,
+  HIP4_EXCHANGE,
+  HIP4_SEED,
   closeMarketAllowed,
+  OPENING_MAX_WAD,
+  OPENING_MIN_WAD,
+  binarySeedReserves,
+  confirmMirrorRead,
   createMarketParams,
   descriptionFromRules,
+  duplicateMarket,
+  farOtmMid,
   hip4Question,
+  seedApproveCalldata,
   hyperliquidOutcomeUrl,
   mapSettlement,
   midKey,
   openingPriceWad,
   parseDescription,
+  parseHlTime,
   resolveGuards,
   scalarFraction,
   showCloseMarket,
@@ -55,11 +65,27 @@ describe("questions and prices", () => {
     assert.equal(hip4Question("recurring-priceBinary", fields), "Will HYPE be at or above $59.159 at 06:00 UTC on Dec 10, 2026?");
   });
 
-  it("clamps the Yes mid into [0.01, 0.99]", () => {
-    assert.equal(openingPriceWad("0.001"), MIN_PRICE_WAD);
-    assert.equal(openingPriceWad("0.995"), MAX_PRICE_WAD);
+  it("clamps the Yes mid into the seed range the contract accepts", () => {
+    assert.equal(openingPriceWad("0.001"), OPENING_MIN_WAD);
+    assert.equal(openingPriceWad("0.995"), OPENING_MAX_WAD);
     assert.equal(openingPriceWad("0.50"), 500_000_000_000_000_000n);
     assert.equal(openingPriceWad("nope"), null);
+    assert.ok(binarySeedReserves(OPENING_MIN_WAD));
+    assert.equal(binarySeedReserves(OPENING_MIN_WAD - 1n), null);
+    assert.ok(binarySeedReserves(OPENING_MAX_WAD));
+    assert.equal(binarySeedReserves(OPENING_MAX_WAD + 1n), null);
+    assert.ok(OPENING_MIN_WAD > 24n * 10n ** 15n && OPENING_MIN_WAD < 25n * 10n ** 15n);
+    assert.ok(OPENING_MAX_WAD > 975n * 10n ** 15n && OPENING_MAX_WAD < 976n * 10n ** 15n);
+    assert.equal(farOtmMid("0.001"), true);
+    assert.equal(farOtmMid("0.50"), false);
+  });
+
+  it("rejects calendar dates that are not real UTC instants", () => {
+    assert.equal(parseHlTime("20260231-0000"), null);
+    assert.equal(parseHlTime("20260229-0000"), null);
+    assert.ok(parseHlTime("20240229-0000"));
+    assert.equal(parseHlTime("20261210-2400"), null);
+    assert.ok(parseHlTime("20261210-0600"));
   });
 
   it("builds a verified Hyperliquid outcome URL", () => {
@@ -143,6 +169,75 @@ describe("resolve guards", () => {
       closeMarketAllowed({ kind: "priceTouch", blockTime: 100, endTime: 200, settled, description: "other", snapshot }),
       false,
     );
+  });
+});
+
+describe("confirm and duplicates", () => {
+  const read = { id: 4, question: "Will HYPE be at or above $59.159 at 06:00 UTC on Dec 10, 2026?", endTime: 1_000, status: 0 };
+
+  it("requires the tagged id, question, end time, and an open market", () => {
+    assert.equal(confirmMirrorRead({ read, targetId: 4, question: read.question, endTime: 1_000, blockTime: 1_000, action: "resolve" }), true);
+    assert.equal(confirmMirrorRead({ read, targetId: 5, question: read.question, endTime: 1_000, blockTime: 1_000, action: "resolve" }), false);
+    assert.equal(confirmMirrorRead({ read, targetId: 4, question: "other", endTime: 1_000, blockTime: 1_000, action: "resolve" }), false);
+    assert.equal(confirmMirrorRead({ read, targetId: 4, question: read.question, endTime: 1_001, blockTime: 1_000, action: "resolve" }), false);
+    assert.equal(confirmMirrorRead({ read: { ...read, status: 1 }, targetId: 4, question: read.question, endTime: 1_000, blockTime: 1_000, action: "resolve" }), false);
+    assert.equal(confirmMirrorRead({ read, targetId: 4, question: read.question, endTime: 1_000, blockTime: 999, action: "resolve" }), false);
+    assert.equal(confirmMirrorRead({ read, targetId: 4, question: read.question, endTime: 1_000, blockTime: 999, action: "close" }), true);
+  });
+
+  it("finds an existing question and end time", () => {
+    const rows = [
+      { id: 0, question: "other", endTime: 1, status: 0 },
+      { id: 4, question: read.question, endTime: 1_000, status: 0 },
+    ];
+    assert.equal(duplicateMarket(rows, read.question, 1_000)?.id, 4);
+    assert.equal(duplicateMarket(rows, read.question, 2), null);
+  });
+});
+
+describe("cache and rate limit", () => {
+  it("keeps a small LRU and expires entries", () => {
+    const lru = createLru(2, 1_000);
+    lru.set("a", 1, 0);
+    lru.set("b", 2, 0);
+    lru.set("c", 3, 0);
+    assert.equal(lru.get("a", 0), undefined);
+    assert.equal(lru.get("b", 0), 2);
+    assert.equal(lru.get("c", 500), 3);
+    assert.equal(lru.get("c", 1_500), undefined);
+  });
+
+  it("stops a key and the global window", () => {
+    const limit = createRateLimit(2, 3, 1_000);
+    assert.equal(limit.allow("a", 0), true);
+    assert.equal(limit.allow("a", 0), true);
+    assert.equal(limit.allow("a", 0), false);
+    assert.equal(limit.allow("b", 0), true);
+    assert.equal(limit.allow("b", 0), false);
+    assert.equal(limit.allow("b", 1_000), true);
+  });
+});
+
+describe("approve spender", () => {
+  it("is the hardcoded exchange, not a caller-supplied address", () => {
+    assert.equal(HIP4_EXCHANGE, "0x0888f39239835bc91ec82a70f74dd6dff9a073fe");
+    const decoded = decodeFunctionData({
+      abi: [
+        {
+          type: "function",
+          name: "approve",
+          inputs: [
+            { name: "spender", type: "address" },
+            { name: "amount", type: "uint256" },
+          ],
+          outputs: [{ name: "", type: "bool" }],
+          stateMutability: "nonpayable",
+        },
+      ],
+      data: seedApproveCalldata(),
+    });
+    assert.equal(String(decoded.args[0]).toLowerCase(), HIP4_EXCHANGE);
+    assert.equal(decoded.args[1], HIP4_SEED);
   });
 });
 

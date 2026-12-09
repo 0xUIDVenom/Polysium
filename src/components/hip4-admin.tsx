@@ -5,33 +5,27 @@ import { elysium } from "@/lib/chains";
 import { LAUNCH_USDC } from "@/lib/admin-deploy";
 import {
   HIP4_CAP,
+  HIP4_EXCHANGE,
   HIP4_SEED,
   closeMarketAllowed,
+  confirmMirrorRead,
   descriptionFromRules,
+  duplicateMarket,
   mapSettlement,
+  mirrorCreateEnabled,
+  mirrorSchedule,
   resolveGuards,
+  seedApproveCalldata,
   settledDescription,
   settledFraction,
   showCloseMarket,
   type CreateMarketParams,
   type Hip4MirrorRecord,
+  type TaggedMarket,
 } from "@/lib/hip4";
 
 const committed = mirrorsFile as Hip4MirrorRecord[];
 const reader = createPublicClient({ chain: elysium, transport: http(elysium.rpcUrls.default.http[0]) });
-
-const erc20Abi = [
-  {
-    type: "function",
-    name: "approve",
-    stateMutability: "nonpayable",
-    inputs: [
-      { name: "spender", type: "address" },
-      { name: "amount", type: "uint256" },
-    ],
-    outputs: [{ name: "", type: "bool" }],
-  },
-] as const;
 
 const exchangeAbi = [
   {
@@ -137,16 +131,12 @@ type LiveBody = {
   settlements: Record<string, unknown>;
 };
 
-type ChainView = { endTime: number; scalar: boolean; rules: string; blockTime: number };
+type ChainView = TaggedMarket & { scalar: boolean; rules: string; blockTime: number };
 
 type Send = (label: string, to: Address, data: `0x${string}`) => Promise<{ transactionHash: Hash } | null>;
 
-function createCalldata(exchange: Address, resolver: Address, market: CreateMarketParams) {
-  const approve = encodeFunctionData({
-    abi: erc20Abi,
-    functionName: "approve",
-    args: [exchange, HIP4_SEED],
-  });
+function createCalldata(resolver: Address, market: CreateMarketParams) {
+  const approve = seedApproveCalldata();
   const create = encodeFunctionData({
     abi: exchangeAbi,
     functionName: "createMarket",
@@ -184,13 +174,11 @@ export function Hip4Admin({
   account,
   canSign,
   busy,
-  exchange,
   send,
 }: {
   account: string;
   canSign: boolean;
   busy: string;
-  exchange: string;
   send: Send;
 }) {
   const [live, setLive] = useState<LiveBody | { ok: false } | null>(null);
@@ -199,6 +187,7 @@ export function Hip4Admin({
   const [resolveId, setResolveId] = useState<number | null>(null);
   const [settledBody, setSettledBody] = useState<LiveBody | { ok: false } | null>(null);
   const [chain, setChain] = useState<ChainView | null>(null);
+  const [existing, setExisting] = useState<TaggedMarket | null>(null);
 
   async function loadList() {
     setLive(null);
@@ -217,9 +206,8 @@ export function Hip4Admin({
 
   const outcomes = live && live.ok ? (live.outcomes ?? []) : [];
   const selected = outcomes.find((row) => row.hlOutcome === picked) ?? outcomes[0] ?? null;
-  const exchangeAddress = /^0x[a-fA-F0-9]{40}$/.test(exchange) ? (exchange as Address) : null;
   const resolver = /^0x[a-fA-F0-9]{40}$/.test(account) ? (account as Address) : null;
-  const calls = exchangeAddress && resolver && selected ? createCalldata(exchangeAddress, resolver, selected) : null;
+  const calls = resolver && selected ? createCalldata(resolver, selected) : null;
   const registry = useMemo(() => {
     const rows = new Map<number, Hip4MirrorRecord>();
     for (const row of committed) rows.set(row.hlOutcome, row);
@@ -243,34 +231,75 @@ export function Hip4Admin({
   const uniqueResolvable = [...new Map(resolvable.map((row) => [row.hlOutcome, row])).values()];
   const target = uniqueResolvable.find((row) => row.hlOutcome === resolveId) ?? uniqueResolvable[0] ?? null;
 
-  async function readChain(id: number) {
-    if (!exchangeAddress) return;
+  async function readTagged(id: number): Promise<ChainView> {
     const [summary, block] = await Promise.all([
-      reader.readContract({ address: exchangeAddress, abi: exchangeAbi, functionName: "summary", args: [BigInt(id)] }),
+      reader.readContract({ address: HIP4_EXCHANGE, abi: exchangeAbi, functionName: "summary", args: [BigInt(id)] }),
       reader.getBlock(),
     ]);
-    setChain({
+    return {
+      id,
+      question: summary.question,
       endTime: Number(summary.endTime),
+      status: Number(summary.status),
       scalar: summary.scalar,
       rules: summary.rules,
       blockTime: Number(block.timestamp),
+    };
+  }
+
+  async function findExisting(question: string, endTime: number): Promise<TaggedMarket | null> {
+    const count = Number(await reader.readContract({ address: HIP4_EXCHANGE, abi: exchangeAbi, functionName: "marketCount" }));
+    if (count === 0) return null;
+    const contracts = Array.from({ length: count }, (_, id) => ({
+      address: HIP4_EXCHANGE,
+      abi: exchangeAbi,
+      functionName: "summary" as const,
+      args: [BigInt(id)] as const,
+    }));
+    const rows = await reader.multicall({ contracts, allowFailure: true });
+    const tagged: TaggedMarket[] = [];
+    rows.forEach((row, id) => {
+      if (row.status !== "success") return;
+      tagged.push({ id, question: row.result.question, endTime: Number(row.result.endTime), status: Number(row.result.status) });
     });
+    return duplicateMarket(tagged, question, endTime);
   }
 
   useEffect(() => {
-    if (!target?.polysiumId && target?.polysiumId !== 0) return;
-    const id = target.polysiumId;
+    if (!selected || !mirrorCreateEnabled(selected.kind) || selected.farOtm) {
+      setExisting(null);
+      return;
+    }
     let stop = false;
+    void findExisting(selected.question, selected.endTime)
+      .then((found) => {
+        if (!stop) setExisting(found);
+      })
+      .catch(() => {
+        if (!stop) setExisting(null);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [selected?.hlOutcome, selected?.question, selected?.endTime, selected?.kind, selected?.farOtm]);
+
+  useEffect(() => {
+    if (target?.polysiumId == null) return;
+    const id = target.polysiumId;
+    const hl = target.hlOutcome;
+    let stop = false;
+    setChain(null);
     async function tick() {
       try {
-        const response = await fetch(`/api/hip4?settle=${target.hlOutcome}`);
+        const response = await fetch(`/api/hip4?settle=${hl}`);
         const body = (await response.json()) as LiveBody | { ok: false };
         if (!stop) setSettledBody(body?.ok === true ? body : { ok: false });
       } catch {
         if (!stop) setSettledBody({ ok: false });
       }
       try {
-        if (exchangeAddress) await readChain(id);
+        const next = await readTagged(id);
+        if (!stop && next.id === id) setChain(next);
       } catch {
         if (!stop) setChain(null);
       }
@@ -281,76 +310,116 @@ export function Hip4Admin({
       stop = true;
       window.clearInterval(timer);
     };
-  }, [target?.hlOutcome, target?.polysiumId, exchangeAddress]);
+  }, [target?.hlOutcome, target?.polysiumId]);
 
   const settled = settledBody && settledBody.ok && target ? settledBody.settlements[String(target.hlOutcome)] : undefined;
   const hasSettled = settled !== undefined;
   const hlDescription = hasSettled ? settledDescription(settled) : null;
   const snapshot = target?.descriptionSnapshot || (chain ? descriptionFromRules(chain.rules) : null);
+  const expected = target ? mirrorSchedule(target.kind, target.descriptionSnapshot) : null;
+  const chainForTarget = chain && target?.polysiumId != null && chain.id === target.polysiumId ? chain : null;
+  const identity =
+    Boolean(chainForTarget && expected && target?.polysiumId != null) &&
+    confirmMirrorRead({
+      read: chainForTarget!,
+      targetId: target!.polysiumId!,
+      question: expected!.question,
+      endTime: expected!.endTime,
+      blockTime: chainForTarget!.blockTime,
+      action: "resolve",
+    });
+  const closeIdentity =
+    Boolean(chainForTarget && expected && target?.polysiumId != null) &&
+    confirmMirrorRead({
+      read: chainForTarget!,
+      targetId: target!.polysiumId!,
+      question: expected!.question,
+      endTime: expected!.endTime,
+      blockTime: chainForTarget!.blockTime,
+      action: "close",
+    });
   const guards =
-    target && chain && hasSettled && snapshot
+    target && chainForTarget && hasSettled && snapshot
       ? resolveGuards({
-          blockTime: chain.blockTime,
-          endTime: chain.endTime,
+          blockTime: chainForTarget.blockTime,
+          endTime: chainForTarget.endTime,
           settled,
           description: hlDescription,
           snapshot,
         })
       : null;
   const fraction = hasSettled ? settledFraction(settled) : null;
-  const action = fraction && chain ? mapSettlement(fraction, chain.scalar) : null;
+  const action = fraction && chainForTarget ? mapSettlement(fraction, chainForTarget.scalar) : null;
   const resolveData = action && target?.polysiumId != null ? actionCalldata(BigInt(target.polysiumId), action) : null;
   const closeData =
     target?.polysiumId != null
       ? encodeFunctionData({ abi: exchangeAbi, functionName: "closeMarket", args: [BigInt(target.polysiumId)] })
       : null;
   const canClose =
-    Boolean(canSign && exchangeAddress && target && chain && hasSettled && snapshot && closeData) &&
+    Boolean(canSign && target && chainForTarget && hasSettled && snapshot && closeData && closeIdentity) &&
     closeMarketAllowed({
       kind: target?.kind ?? "",
-      blockTime: chain?.blockTime ?? 0,
-      endTime: chain?.endTime ?? 0,
+      blockTime: chainForTarget?.blockTime ?? 0,
+      endTime: chainForTarget?.endTime ?? 0,
       settled,
       description: hlDescription,
       snapshot: snapshot ?? "",
     });
+  const canMirror = Boolean(selected && mirrorCreateEnabled(selected.kind) && !selected.farOtm && !existing);
 
   async function sendData(label: string, to: Address, data: `0x${string}`) {
     return send(label, to, data);
   }
 
   async function approveAndNote() {
-    if (!calls || !exchangeAddress) return;
+    if (!calls || !canMirror) return;
     await sendData("Approve HIP-4 seed", LAUNCH_USDC, calls.approve);
   }
 
   async function createMirror() {
-    if (!calls || !exchangeAddress || !selected || !resolver) return;
+    if (!calls || !selected || !resolver || !canMirror) return;
     const known = registry.get(selected.hlOutcome);
     if (known && known.descriptionSnapshot !== selected.description) return;
+    const dup = await findExisting(selected.question, selected.endTime);
+    if (dup) {
+      setExisting(dup);
+      return;
+    }
     const before = await reader.readContract({
-      address: exchangeAddress,
+      address: HIP4_EXCHANGE,
       abi: exchangeAbi,
       functionName: "marketCount",
     });
-    const receipt = await sendData(`Create HIP-4 #${selected.hlOutcome}`, exchangeAddress, calls.create);
+    const receipt = await sendData(`Create HIP-4 #${selected.hlOutcome}`, HIP4_EXCHANGE, calls.create);
     if (!receipt) return;
     setCreated((current) => ({ ...current, [selected.hlOutcome]: { id: Number(before), description: selected.description, kind: selected.kind } }));
     setResolveId(selected.hlOutcome);
   }
 
   async function resolveMirror() {
-    if (!resolveData || !exchangeAddress || !target || !action || !guards?.ok) return;
+    if (!resolveData || !target || !action || !guards?.ok || !identity || target.polysiumId == null) return;
+    const fresh = await readTagged(target.polysiumId);
+    const schedule = mirrorSchedule(target.kind, target.descriptionSnapshot);
+    if (!schedule || !confirmMirrorRead({ read: fresh, targetId: target.polysiumId, question: schedule.question, endTime: schedule.endTime, blockTime: fresh.blockTime, action: "resolve" })) {
+      setChain(fresh);
+      return;
+    }
     const label =
       action.kind === "settle" ? `Settle HIP-4 #${target.hlOutcome}` : action.kind === "settleScalar" ? `Settle scalar #${target.hlOutcome}` : `Void HIP-4 #${target.hlOutcome}`;
-    await sendData(label, exchangeAddress, resolveData);
-    if (target.polysiumId != null) await readChain(target.polysiumId);
+    await sendData(label, HIP4_EXCHANGE, resolveData);
+    setChain(await readTagged(target.polysiumId));
   }
 
   async function closeEarly() {
-    if (!canClose || !closeData || !exchangeAddress || !target?.polysiumId) return;
-    await sendData(`Close HIP-4 #${target.hlOutcome}`, exchangeAddress, closeData);
-    await readChain(target.polysiumId);
+    if (!canClose || !closeData || !target?.polysiumId) return;
+    const fresh = await readTagged(target.polysiumId);
+    const schedule = mirrorSchedule(target.kind, target.descriptionSnapshot);
+    if (!schedule || !confirmMirrorRead({ read: fresh, targetId: target.polysiumId, question: schedule.question, endTime: schedule.endTime, blockTime: fresh.blockTime, action: "close" })) {
+      setChain(fresh);
+      return;
+    }
+    await sendData(`Close HIP-4 #${target.hlOutcome}`, HIP4_EXCHANGE, closeData);
+    setChain(await readTagged(target.polysiumId));
   }
 
   const snapshotDrift = Boolean(selected && registry.get(selected.hlOutcome) && registry.get(selected.hlOutcome)?.descriptionSnapshot !== selected.description);
@@ -360,7 +429,7 @@ export function Hip4Admin({
       <article className="rounded-2xl border border-line bg-surface/40 p-4">
         <h2 className="text-base font-semibold text-fg">Mirror HIP-4 market</h2>
         <p className="mt-2 text-sm text-muted">
-          HYPE recurring price binaries, binary prices, and price touches. The $40 seed is {HIP4_SEED.toString()} USDC units and the cap is $400. You sign the approve and the create. This page does not hold a key.
+          Fixed-date HYPE markets only: recurring price binaries and binary prices. Price touches stay off until an auto-close keeper exists. The $40 seed approves {HIP4_EXCHANGE}. You sign every transaction. This page does not hold a key.
         </p>
         {live === null ? <p className="mt-3 text-sm text-muted">Reading Hyperliquid…</p> : null}
         {live && !live.ok ? (
@@ -393,18 +462,25 @@ export function Hip4Admin({
               {live?.ok && live.quotes[String(selected.hlOutcome)] ? ` · HL ${live.quotes[String(selected.hlOutcome)]?.cents}¢` : ""}
             </p>
             {snapshotDrift ? <p className="text-down">The live description does not match the committed snapshot. Run hip4-sync before creating this one.</p> : null}
-            <p className="text-xs text-faint">USDC approve for the $40 seed</p>
-            <pre className="overflow-x-auto rounded-xl border border-line bg-surface p-3 text-xs">{calls.approve}</pre>
-            <p className="text-xs text-faint">createMarket</p>
-            <pre className="overflow-x-auto rounded-xl border border-line bg-surface p-3 text-xs">{calls.create}</pre>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!canSign || Boolean(busy)} className="h-11 rounded-lg bg-[#8B9CFF] px-4 text-sm font-semibold text-[#0C0E13] disabled:opacity-40" onClick={() => void approveAndNote()}>
-                Approve $40 USDC
-              </button>
-              <button type="button" disabled={!canSign || Boolean(busy) || snapshotDrift || created[selected.hlOutcome] != null || selected.endTime * 1000 <= Date.now()} className="h-11 rounded-lg bg-[#8B9CFF] px-4 text-sm font-semibold text-[#0C0E13] disabled:opacity-40" onClick={() => void createMirror()}>
-                {created[selected.hlOutcome] != null ? `Created as #${created[selected.hlOutcome].id}` : "Create market"}
-              </button>
-            </div>
+            {selected.kind === "priceTouch" ? <p className="text-down">Disabled until an auto-close keeper exists.</p> : null}
+            {selected.farOtm ? <p className="text-down">Far OTM. The Yes mid is outside the range this $40 seed can open (about 2.4–97.6%).</p> : null}
+            {existing ? <p className="text-down">Already on chain as market #{existing.id}: {existing.question}</p> : null}
+            {canMirror ? (
+              <>
+                <p className="text-xs text-faint">USDC approve for the $40 seed. Spender is the live exchange.</p>
+                <pre className="overflow-x-auto rounded-xl border border-line bg-surface p-3 text-xs">{calls.approve}</pre>
+                <p className="text-xs text-faint">createMarket</p>
+                <pre className="overflow-x-auto rounded-xl border border-line bg-surface p-3 text-xs">{calls.create}</pre>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={!canSign || Boolean(busy)} className="h-11 rounded-lg bg-[#8B9CFF] px-4 text-sm font-semibold text-[#0C0E13] disabled:opacity-40" onClick={() => void approveAndNote()}>
+                    Approve $40 USDC
+                  </button>
+                  <button type="button" disabled={!canSign || Boolean(busy) || snapshotDrift || created[selected.hlOutcome] != null || selected.endTime * 1000 <= Date.now()} className="h-11 rounded-lg bg-[#8B9CFF] px-4 text-sm font-semibold text-[#0C0E13] disabled:opacity-40" onClick={() => void createMirror()}>
+                    {created[selected.hlOutcome] != null ? `Created as #${created[selected.hlOutcome].id}` : "Mirror market"}
+                  </button>
+                </div>
+              </>
+            ) : null}
           </div>
         ) : null}
       </article>
@@ -434,6 +510,14 @@ export function Hip4Admin({
               ))}
             </select>
           </label>
+        ) : null}
+        {target ? (
+          <div className="mt-3 space-y-2 text-sm">
+            <p className="text-fg">{chainForTarget ? `On-chain #${chainForTarget.id}: ${chainForTarget.question}` : `Reading market #${target.polysiumId}…`}</p>
+            {chainForTarget && expected && chainForTarget.question !== expected.question ? <p className="text-down">On-chain question does not match this mirror.</p> : null}
+            {chainForTarget && expected && chainForTarget.endTime !== expected.endTime ? <p className="text-down">On-chain end time does not match this mirror.</p> : null}
+            {chainForTarget && chainForTarget.status !== 0 ? <p className="text-down">On-chain market is already settled or voided.</p> : null}
+          </div>
         ) : null}
         {settledBody?.ok && target && hasSettled ? (
           <div className="mt-3 space-y-2 text-sm">
@@ -465,7 +549,7 @@ export function Hip4Admin({
                 </button>
               </div>
             ) : null}
-            <button type="button" disabled={!canSign || Boolean(busy) || !guards?.ok || !resolveData} className="h-11 rounded-lg bg-[#8B9CFF] px-4 text-sm font-semibold text-[#0C0E13] disabled:opacity-40" onClick={() => void resolveMirror()}>
+            <button type="button" disabled={!canSign || Boolean(busy) || !guards?.ok || !identity || !resolveData} className="h-11 rounded-lg bg-[#8B9CFF] px-4 text-sm font-semibold text-[#0C0E13] disabled:opacity-40" onClick={() => void resolveMirror()}>
               Sign resolution
             </button>
           </div>
