@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { ChainSource } from "./chain.ts";
 import { createSocialApp, resolveSocialMode } from "./http.ts";
+import { resolveMarketKey } from "./markets.ts";
 import { createMemoryRepo } from "./repo.ts";
 import type { TradeEvent } from "./pnl.ts";
 
@@ -104,7 +105,7 @@ describe("social API", () => {
       call("/api/social/comments", {
         method: "POST",
         headers: CSRF,
-        body: { marketKey: "m1", body: "hi" },
+        body: { marketKey: "hype-ge-60-dec22", body: "hi" },
       }),
     );
     assert.equal(denied.status, 401);
@@ -115,7 +116,7 @@ describe("social API", () => {
         headers: CSRF,
         cookie,
         body: {
-          marketKey: "m1",
+          marketKey: "hype-ge-60-dec22",
           onchainId: 0,
           body: "<b>hello</b> <script>alert(1)</script> see https://evil.example/phish",
         },
@@ -134,7 +135,7 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie,
-        body: { marketKey: "m1", body: "this is shit" },
+        body: { marketKey: "hype-ge-60-dec22", body: "this is shit" },
       }),
     );
     assert.equal(rude.status, 400);
@@ -143,7 +144,7 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie,
-        body: { marketKey: "m1", body: "a".repeat(501) },
+        body: { marketKey: "hype-ge-60-dec22", body: "a".repeat(501) },
       }),
     );
     assert.equal(huge.status, 400);
@@ -152,7 +153,7 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie,
-        body: { marketKey: "m1", body: "second" },
+        body: { marketKey: "hype-ge-60-dec22", body: "second" },
       }),
     );
     assert.equal(limited.status, 429);
@@ -162,7 +163,7 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie,
-        body: { marketKey: "m1", parentId: created.comment.id, body: "replying" },
+        body: { marketKey: "hype-ge-60-dec22", parentId: created.comment.id, body: "replying" },
       }),
     );
     assert.equal(reply.status, 429);
@@ -184,7 +185,7 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie: holderCookie,
-        body: { marketKey: "m1", onchainId: 0, body: "I am in" },
+        body: { marketKey: "hype-ge-60-dec22", onchainId: 0, body: "I am in" },
       }),
     );
     const firstBody = (await first.json()) as { comment: { id: string } };
@@ -194,7 +195,7 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie: otherCookie,
-        body: { marketKey: "m1", body: "just watching" },
+        body: { marketKey: "hype-ge-60-dec22", body: "just watching" },
       }),
     );
     assert.equal(second.status, 201);
@@ -204,7 +205,12 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie: holderCookie,
-        body: { marketKey: "m1", parentId: firstBody.comment.id, onchainId: 0, body: "still in" },
+        body: {
+          marketKey: "hype-ge-60-dec22",
+          parentId: firstBody.comment.id,
+          onchainId: 0,
+          body: "still in",
+        },
       }),
     );
     const replyBody = (await reply.json()) as { comment: { parentId: string } };
@@ -229,7 +235,9 @@ describe("social API", () => {
     );
     assert.equal(((await unliked.json()) as { liked: boolean }).liked, false);
 
-    const holders = await app.handle(call("/api/social/comments?marketKey=m1&holders=1"));
+    const holders = await app.handle(
+      call("/api/social/comments?marketKey=hype-ge-60-dec22&holders=1"),
+    );
     const holderRows = (await holders.json()) as { comments: Array<{ holder: boolean }> };
     assert.ok(holderRows.comments.length >= 1);
     assert.ok(holderRows.comments.every((comment) => comment.holder));
@@ -270,7 +278,13 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie: goodCookie,
-        body: { marketKey: "m1", onchainId: 0, outcome: 0, side: "yes", thesis: "Yes is cheap" },
+        body: {
+          marketKey: "hype-ge-60-dec22",
+          onchainId: 0,
+          outcome: 0,
+          side: "yes",
+          thesis: "Yes is cheap",
+        },
       }),
     );
     assert.equal(posted.status, 201);
@@ -286,10 +300,16 @@ describe("social API", () => {
         method: "POST",
         headers: CSRF,
         cookie: badCookie,
-        body: { marketKey: "m2", onchainId: 1, outcome: 0, side: "yes", thesis: "Too early" },
+        body: {
+          marketKey: "hype-ge-58-dec31",
+          onchainId: 1,
+          outcome: 0,
+          side: "yes",
+          thesis: "Too early",
+        },
       }),
     );
-    const listed = await app.handle(call("/api/social/calls?marketKey=m1"));
+    const listed = await app.handle(call("/api/social/calls?marketKey=hype-ge-60-dec22"));
     const list = (await listed.json()) as { calls: Array<{ changeLabel: string }> };
     assert.equal(list.calls[0]?.changeLabel, "+25.0% since call");
     const board = await app.handle(call("/api/social/leaderboard"));
@@ -304,7 +324,7 @@ describe("social API", () => {
       mode: "disabled",
       chain: chainFor("0x0000000000000000000000000000000000000001"),
     });
-    const listed = await app.handle(call("/api/social/comments?marketKey=m1"));
+    const listed = await app.handle(call("/api/social/comments?marketKey=hype-ge-60-dec22"));
     assert.equal(listed.status, 200);
     const body = (await listed.json()) as { notice: string; comments: unknown[] };
     assert.equal(body.notice, "Comments coming soon");
@@ -313,11 +333,118 @@ describe("social API", () => {
       call("/api/social/comments", {
         method: "POST",
         headers: CSRF,
-        body: { marketKey: "m1", body: "hi" },
+        body: { marketKey: "hype-ge-60-dec22", body: "hi" },
       }),
     );
     assert.equal(posted.status, 503);
     const status = (await posted.json()) as { error: string };
     assert.equal(status.error, "Comments coming soon");
+  });
+
+  it("records a comment at most once when posts race, and pages newest-first", async () => {
+    let clock = 2_000_000_000_000;
+    const author = privateKeyToAccount(generatePrivateKey());
+    const repo = createMemoryRepo();
+    const app = createSocialApp({ now: () => clock, repo, chain: chainFor(author.address) });
+    const cookie = await signIn(app, author.address, author);
+    const raced = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        app.handle(
+          call("/api/social/comments", {
+            method: "POST",
+            headers: CSRF,
+            cookie,
+            body: { marketKey: "hype-ge-60-dec22", body: "race" },
+          }),
+        ),
+      ),
+    );
+    assert.equal(raced.filter((response) => response.status === 201).length, 1);
+    clock += 20_000;
+    await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: { marketKey: "hype-ge-60-dec22", body: "older" },
+      }),
+    );
+    clock += 20_000;
+    await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: { marketKey: "hype-ge-60-dec22", body: "newest" },
+      }),
+    );
+    const page = await app.handle(call("/api/social/comments?marketKey=hype-ge-60-dec22&limit=2"));
+    const body = (await page.json()) as {
+      comments: Array<{ body: string }>;
+      nextCursor: string | null;
+    };
+    assert.deepEqual(
+      body.comments.map((comment) => comment.body),
+      ["newest", "older"],
+    );
+    assert.ok(body.nextCursor);
+    const rest = await app.handle(
+      call(
+        `/api/social/comments?marketKey=hype-ge-60-dec22&limit=2&cursor=${encodeURIComponent(body.nextCursor ?? "")}`,
+      ),
+    );
+    const older = (await rest.json()) as {
+      comments: Array<{ body: string }>;
+      nextCursor: string | null;
+    };
+    assert.deepEqual(
+      older.comments.map((comment) => comment.body),
+      ["race"],
+    );
+    assert.equal(older.nextCursor, null);
+    const rejected = await app.handle(call("/api/social/comments?marketKey=not-a-market"));
+    assert.equal(rejected.status, 400);
+    const now = 1_700_000_000_000;
+    const aligned = Math.floor(now / 1000 / 300) * 300;
+    assert.ok(resolveMarketKey(`round:btc:${aligned}`, now));
+    assert.equal(resolveMarketKey(`round:btc:${aligned + 3600}`, now), null);
+    assert.equal(resolveMarketKey("free-text", now), null);
+  });
+
+  it("does not let nonce requests for the owner exhaust a shared address bucket", async () => {
+    const app = createSocialApp({
+      repo: createMemoryRepo(),
+      chain: chainFor("0x" + "11".repeat(20)),
+    });
+    const owner = "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd";
+    const flood = async (ip: string) =>
+      app.handle(
+        call("/api/social/auth/nonce", {
+          method: "POST",
+          headers: { ...CSRF, "x-real-ip": ip },
+          body: { address: owner },
+        }),
+      );
+    const first = [];
+    for (let i = 0; i < 8; i += 1) first.push(await flood("203.0.113.8"));
+    assert.ok(first.every((response) => response.status === 200));
+    assert.equal((await flood("203.0.113.8")).status, 429);
+    assert.equal((await flood("203.0.113.9")).status, 200);
+    const other = privateKeyToAccount(generatePrivateKey());
+    for (let i = 0; i < 8; i += 1) {
+      assert.equal(
+        (
+          await app.handle(
+            call("/api/social/auth/nonce", {
+              method: "POST",
+              headers: { ...CSRF, "x-real-ip": `198.51.100.${i + 1}` },
+              body: { address: other.address },
+            }),
+          )
+        ).status,
+        200,
+      );
+    }
+    assert.equal((await flood("203.0.113.10")).status, 200);
   });
 });

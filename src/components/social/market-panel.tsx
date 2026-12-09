@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAccount, useWalletClient } from "wagmi";
@@ -61,13 +61,19 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
   const comments = useQuery({
     queryKey: ["social-comments", key],
     queryFn: () =>
-      socialGet<{ comments: LiveComment[]; notice?: string }>(
-        `/api/social/comments?marketKey=${encodeURIComponent(key)}`,
+      socialGet<{ comments: LiveComment[]; notice?: string; nextCursor: string | null }>(
+        `/api/social/comments?marketKey=${encodeURIComponent(key)}&limit=30`,
       ),
     enabled: !dark,
     retry: false,
     refetchInterval: 20_000,
   });
+  const [older, setOlder] = useState<LiveComment[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  useEffect(() => {
+    setOlder([]);
+    setNextCursor(comments.data?.nextCursor ?? null);
+  }, [comments.dataUpdatedAt, comments.data?.nextCursor, key]);
   const calls = useQuery({
     queryKey: ["social-calls", key, market.onchainId],
     queryFn: () =>
@@ -159,7 +165,7 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
   });
 
   const roots = useMemo(() => {
-    const list = comments.data?.comments ?? [];
+    const list = [...(comments.data?.comments ?? []), ...older];
     const hold = holdersOnly || sort === "holders";
     const visible = hold ? list.filter((comment) => comment.holder) : list;
     const top = visible.filter(
@@ -170,11 +176,11 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
       return b.likes - a.likes || b.createdAt - a.createdAt;
     });
     return top;
-  }, [comments.data, holdersOnly, sort]);
+  }, [comments.data, older, holdersOnly, sort]);
 
   const repliesOf = (id: string) => {
     const hold = holdersOnly || sort === "holders";
-    return (comments.data?.comments ?? []).filter(
+    return [...(comments.data?.comments ?? []), ...older].filter(
       (comment) => comment.parentId === id && (!hold || comment.holder),
     );
   };
@@ -319,6 +325,21 @@ export function MarketSocial({ market, marketKey }: { market: Market; marketKey?
                   setReporting={setReporting}
                 />
               ))}
+              {nextCursor ? (
+                <button
+                  className="min-h-11 text-sm text-glow"
+                  onClick={() => {
+                    void socialGet<{ comments: LiveComment[]; nextCursor: string | null }>(
+                      `/api/social/comments?marketKey=${encodeURIComponent(key)}&limit=30&cursor=${encodeURIComponent(nextCursor)}`,
+                    ).then((page) => {
+                      setOlder((rows) => [...rows, ...page.comments]);
+                      setNextCursor(page.nextCursor);
+                    });
+                  }}
+                >
+                  Older comments
+                </button>
+              ) : null}
               {!roots.length ? <p className="text-sm text-muted">No comments yet.</p> : null}
             </>
           )}

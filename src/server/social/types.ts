@@ -52,6 +52,16 @@ export type ReportRow = {
   kind: string;
 };
 
+export type RateRule = { windowMs: number; max: number };
+
+export type CommentQuery = {
+  limit: number;
+  cursor?: { createdAt: number; id: string } | null;
+  holdersOnly?: boolean;
+};
+
+export type CommentPage = { comments: CommentRow[]; nextCursor: string | null };
+
 export interface SocialRepo {
   putNonce(row: NonceRow): Promise<void>;
   takeNonce(nonce: string): Promise<NonceRow | null>;
@@ -59,13 +69,14 @@ export interface SocialRepo {
   getSession(tokenHash: string): Promise<SessionRow | null>;
   deleteSession(tokenHash: string): Promise<void>;
   insertComment(row: CommentRow): Promise<void>;
-  listComments(marketKey: string): Promise<CommentRow[]>;
+  getComment(id: string): Promise<CommentRow | null>;
+  listComments(marketKey: string, query: CommentQuery): Promise<CommentPage>;
   toggleLike(subject: string, author: string): Promise<number>;
   likedSubjects(author: string, subjects: string[]): Promise<Set<string>>;
   report(row: ReportRow): Promise<"ok" | "duplicate">;
   setHidden(kind: "comment" | "call", id: string, hidden: boolean): Promise<boolean>;
   insertCall(row: CallRow): Promise<void>;
   listCalls(marketKey?: string): Promise<CallRow[]>;
-  countSince(action: string, address: string, since: number): Promise<number>;
-  recordAction(action: string, address: string, at: number): Promise<void>;
+  /** Check every window and record the hit in one step. False means limited. */
+  tryConsume(action: string, subject: string, rules: RateRule[], at: number): Promise<boolean>;
 }

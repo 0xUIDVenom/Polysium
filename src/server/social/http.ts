@@ -7,6 +7,7 @@ import {
   SESSION_MS,
   buildAdminMessage,
   buildSignInMessage,
+  clientIp,
   explorerAddress,
   hashToken,
   newId,
@@ -28,6 +29,7 @@ import {
   rawToNumber,
   type TraderBook,
 } from "./pnl.ts";
+import { decodeCursor, resolveMarketKey } from "./markets.ts";
 import { getPostgresRepo } from "./postgres.ts";
 import { getMemoryRepo } from "./repo.ts";
 import { cleanKey, sanitizeText } from "./text.ts";
@@ -161,17 +163,18 @@ export function createSocialApp(deps: Deps = {}) {
     return row.address.toLowerCase();
   }
 
-  async function limited(
+  async function consume(
     repo: SocialRepo,
     action: string,
-    address: string,
+    subject: string,
     rules: Array<[number, number]>,
   ) {
-    for (const [windowMs, max] of rules) {
-      const count = await repo.countSince(action, address, now() - windowMs);
-      if (count >= max) return false;
-    }
-    return true;
+    return repo.tryConsume(
+      action,
+      subject,
+      rules.map(([windowMs, max]) => ({ windowMs, max })),
+      now(),
+    );
   }
 
   function comingSoon() {
@@ -315,7 +318,16 @@ export function createSocialApp(deps: Deps = {}) {
     if (!address) return json(400, { error: "Connect a wallet." });
     const repo = await store();
     if (!repo) return comingSoon();
-    if (!(await limited(repo, "nonce", address, [[10 * 60_000, 8]]))) {
+    const ip = clientIp(request);
+    const ipCap = ip === "unknown" ? 3 : 8;
+    if (!(await consume(repo, "nonce-ip", ip, [[10 * 60_000, ipCap]]))) {
+      return json(429, { error: "Slow down and try again." });
+    }
+    if (sameAddress(address, owner)) {
+      if (!(await consume(repo, "nonce-owner", "owner", [[10 * 60_000, 40]]))) {
+        return json(429, { error: "Slow down and try again." });
+      }
+    } else if (!(await consume(repo, "nonce-global", "all", [[60_000, 60]]))) {
       return json(429, { error: "Slow down and try again." });
     }
     const nonce = newNonce();
@@ -338,7 +350,6 @@ export function createSocialApp(deps: Deps = {}) {
       });
     }
     await repo.putNonce({ nonce, address, message, expiresAt: now() + NONCE_MS });
-    await repo.recordAction("nonce", address, now());
     return json(200, { nonce, message });
   }
 
@@ -381,34 +392,33 @@ export function createSocialApp(deps: Deps = {}) {
 
   async function listComments(request: Request, url: URL): Promise<Response> {
     const marketKey = cleanKey(url.searchParams.get("marketKey") ?? "");
-    if (!marketKey) return json(400, { error: "Missing market." });
+    if (!marketKey || !resolveMarketKey(marketKey, now()))
+      return json(400, { error: "Unknown market." });
     if (mode === "disabled") {
-      return json(200, { mode, notice: "Comments coming soon", comments: [] });
+      return json(200, { mode, notice: "Comments coming soon", comments: [], nextCursor: null });
     }
     const repo = await store();
-    if (!repo) return json(200, { mode, notice: "Comments coming soon", comments: [] });
-    const rows = await repo.listComments(marketKey);
+    if (!repo)
+      return json(200, { mode, notice: "Comments coming soon", comments: [], nextCursor: null });
+    const rawCursor = url.searchParams.get("cursor") ?? "";
+    const cursor = rawCursor ? decodeCursor(rawCursor) : null;
+    if (rawCursor && !cursor) return json(400, { error: "Bad cursor." });
+    const requested = Number(url.searchParams.get("limit") ?? 30);
+    const limit = Number.isFinite(requested) ? requested : 30;
+    const holdersOnly =
+      url.searchParams.get("holders") === "1" || url.searchParams.get("sort") === "holders";
+    const page = await repo.listComments(marketKey, { limit, cursor, holdersOnly });
     const author = await sessionAddress(request);
     const liked = author
       ? await repo.likedSubjects(
           author,
-          rows.map((comment) => comment.id),
+          page.comments.map((comment) => comment.id),
         )
       : new Set<string>();
-    const holdersOnly =
-      url.searchParams.get("holders") === "1" || url.searchParams.get("sort") === "holders";
-    const filtered = holdersOnly ? rows.filter((comment) => comment.holder) : rows;
-    const sort = url.searchParams.get("sort") ?? "newest";
-    const roots = filtered.filter((comment) => !comment.parentId);
-    roots.sort((a, b) => {
-      if (sort === "top" || sort === "holders")
-        return b.likes - a.likes || b.createdAt - a.createdAt;
-      return b.createdAt - a.createdAt;
-    });
-    const ordered = [...roots, ...filtered.filter((comment) => comment.parentId)];
     return json(200, {
       mode,
-      comments: ordered.map((comment) => publicComment(comment, liked.has(comment.id))),
+      comments: page.comments.map((comment) => publicComment(comment, liked.has(comment.id))),
+      nextCursor: page.nextCursor,
     });
   }
 
@@ -421,10 +431,11 @@ export function createSocialApp(deps: Deps = {}) {
     if (body instanceof Response) return body;
     const marketKey = cleanKey(str(body.marketKey));
     const clean = sanitizeText(str(body.body), COMMENT_MAX);
-    if (!marketKey) return json(400, { error: "Missing market." });
+    if (!marketKey || !resolveMarketKey(marketKey, now()))
+      return json(400, { error: "Unknown market." });
     if (clean.error) return json(400, { error: clean.error });
     if (
-      !(await limited(repo, "comment", author, [
+      !(await consume(repo, "comment", author, [
         [15_000, 1],
         [3_600_000, 30],
       ]))
@@ -433,9 +444,9 @@ export function createSocialApp(deps: Deps = {}) {
     }
     let parentId = cleanKey(str(body.parentId), 80) || null;
     if (parentId) {
-      const existing = await repo.listComments(marketKey);
-      const parent = existing.find((comment) => comment.id === parentId);
-      if (!parent) return json(400, { error: "That thread is gone." });
+      const parent = await repo.getComment(parentId);
+      if (!parent || parent.marketKey !== marketKey)
+        return json(400, { error: "That thread is gone." });
       if (parent.parentId) parentId = parent.parentId;
     }
     const onchainId = onchainOf(body.onchainId);
@@ -454,7 +465,6 @@ export function createSocialApp(deps: Deps = {}) {
       hidden: false,
     };
     await repo.insertComment(comment);
-    await repo.recordAction("comment", author, now());
     return json(201, { comment: publicComment(comment, false) });
   }
 
@@ -467,11 +477,10 @@ export function createSocialApp(deps: Deps = {}) {
     if (body instanceof Response) return body;
     const id = cleanKey(str(body.id));
     if (!id) return json(400, { error: "Missing comment." });
-    if (!(await limited(repo, "like", author, [[3_600_000, 60]]))) {
+    if (!(await consume(repo, "like", author, [[3_600_000, 60]]))) {
       return json(429, { error: "Slow down and try again." });
     }
     const likes = await repo.toggleLike(id, author);
-    await repo.recordAction("like", author, now());
     const liked = (await repo.likedSubjects(author, [id])).has(id);
     return json(200, { id, likes, liked });
   }
@@ -487,7 +496,7 @@ export function createSocialApp(deps: Deps = {}) {
     const reason = sanitizeText(str(body.reason) || "spam", 200);
     if (!id) return json(400, { error: "Missing comment." });
     if (reason.error && str(body.reason)) return json(400, { error: reason.error });
-    if (!(await limited(repo, "report", author, [[3_600_000, 10]]))) {
+    if (!(await consume(repo, "report", author, [[3_600_000, 10]]))) {
       return json(429, { error: "Slow down and try again." });
     }
     const result = await repo.report({
@@ -497,7 +506,6 @@ export function createSocialApp(deps: Deps = {}) {
       reason: reason.text || "spam",
       kind: "comment",
     });
-    await repo.recordAction("report", author, now());
     if (result === "duplicate") return json(409, { error: "Already reported." });
     return json(200, { ok: true });
   }
@@ -507,6 +515,8 @@ export function createSocialApp(deps: Deps = {}) {
     const repo = await store();
     if (!repo) return json(200, { mode, notice: "Comments coming soon", calls: [] });
     const marketKey = cleanKey(url.searchParams.get("marketKey") ?? "");
+    if (marketKey && !resolveMarketKey(marketKey, now()))
+      return json(400, { error: "Unknown market." });
     const calls = await repo.listCalls(marketKey || undefined);
     const marks = await marksFor(calls);
     return json(200, {
@@ -534,12 +544,13 @@ export function createSocialApp(deps: Deps = {}) {
     const sideMatches =
       (outcome === 0 && (side === "yes" || side === "up")) ||
       (outcome !== 0 && (side === "no" || side === "down"));
-    if (!marketKey || !side || outcome == null || !sideMatches)
+    const resolved = marketKey ? resolveMarketKey(marketKey, now()) : null;
+    if (!marketKey || !resolved || !side || outcome == null || !sideMatches)
       return json(400, { error: "Pick a side." });
     if (thesis.error) return json(400, { error: thesis.error });
     if (onchainId == null) return json(400, { error: "This market is not on chain yet." });
     if (
-      !(await limited(repo, "call", author, [
+      !(await consume(repo, "call", author, [
         [60_000, 1],
         [86_400_000, 20],
       ]))
@@ -571,7 +582,6 @@ export function createSocialApp(deps: Deps = {}) {
       likes: 0,
     };
     await repo.insertCall(call);
-    await repo.recordAction("call", author, now());
     return json(201, { call: attachCall(call, entry) });
   }
 

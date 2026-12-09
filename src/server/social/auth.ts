@@ -136,6 +136,14 @@ export function readCookie(header: string | null, name: string): string | null {
   return null;
 }
 
+export function clientIp(request: Request): string {
+  const real = request.headers.get("x-real-ip")?.trim() ?? "";
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
+  const candidate = real || forwarded;
+  if (/^[0-9a-fA-F:.]+$/.test(candidate) && candidate.length <= 64) return candidate;
+  return "unknown";
+}
+
 export function sessionCookie(token: string, maxAgeSec: number, secure: boolean): string {
   const parts = [
     `${SESSION_COOKIE}=${token}`,

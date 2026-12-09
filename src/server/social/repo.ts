@@ -1,4 +1,13 @@
-import type { CallRow, CommentRow, NonceRow, ReportRow, SessionRow, SocialRepo } from "./types.ts";
+import { encodeCursor } from "./markets.ts";
+import type {
+  CallRow,
+  CommentQuery,
+  CommentRow,
+  NonceRow,
+  ReportRow,
+  SessionRow,
+  SocialRepo,
+} from "./types.ts";
 
 export function createMemoryRepo(): SocialRepo {
   const nonces = new Map<string, NonceRow>();
@@ -30,11 +39,12 @@ export function createMemoryRepo(): SocialRepo {
     async insertComment(row) {
       comments.push(row);
     },
-    async listComments(marketKey) {
-      return comments
-        .filter((comment) => comment.marketKey === marketKey && !comment.hidden)
-        .map((comment) => ({ ...comment, likes: likes.get(comment.id)?.size ?? 0 }))
-        .sort((a, b) => a.createdAt - b.createdAt);
+    async getComment(id) {
+      const row = comments.find((comment) => comment.id === id && !comment.hidden);
+      return row ? { ...row, likes: likes.get(row.id)?.size ?? 0 } : null;
+    },
+    async listComments(marketKey, query) {
+      return pageComments(comments, likes, marketKey, query);
     },
     async toggleLike(subject, author) {
       const set = likes.get(subject) ?? new Set<string>();
@@ -74,15 +84,57 @@ export function createMemoryRepo(): SocialRepo {
         .map((call) => ({ ...call, likes: likes.get(call.id)?.size ?? 0 }))
         .sort((a, b) => b.createdAt - a.createdAt);
     },
-    async countSince(action, address, since) {
-      const key = address.toLowerCase();
-      return actions.filter(
-        (item) => item.action === action && item.address === key && item.at >= since,
-      ).length;
+    async tryConsume(action, subject, rules, at) {
+      const key = subject.toLowerCase();
+      for (const rule of rules) {
+        const count = actions.filter(
+          (item) =>
+            item.action === action &&
+            item.address === key &&
+            item.at >= at - rule.windowMs &&
+            item.at <= at,
+        ).length;
+        if (count >= rule.max) return false;
+      }
+      actions.push({ action, address: key, at });
+      return true;
     },
-    async recordAction(action, address, at) {
-      actions.push({ action, address: address.toLowerCase(), at });
-    },
+  };
+}
+
+function withLikes(row: CommentRow, likes: Map<string, Set<string>>): CommentRow {
+  return { ...row, likes: likes.get(row.id)?.size ?? 0 };
+}
+
+export function pageComments(
+  comments: CommentRow[],
+  likes: Map<string, Set<string>>,
+  marketKey: string,
+  query: CommentQuery,
+) {
+  let roots = comments.filter(
+    (comment) => comment.marketKey === marketKey && !comment.hidden && !comment.parentId,
+  );
+  if (query.holdersOnly) roots = roots.filter((comment) => comment.holder);
+  roots.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  if (query.cursor) {
+    const cursor = query.cursor;
+    roots = roots.filter(
+      (comment) =>
+        comment.createdAt < cursor.createdAt ||
+        (comment.createdAt === cursor.createdAt && comment.id < cursor.id),
+    );
+  }
+  const limit = Math.min(Math.max(query.limit, 1), 50);
+  const page = roots.slice(0, limit);
+  const next = roots.length > limit ? page[page.length - 1] : undefined;
+  const ids = new Set(page.map((comment) => comment.id));
+  const replies = comments
+    .filter((comment) => comment.parentId && ids.has(comment.parentId) && !comment.hidden)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  return {
+    comments: [...page, ...replies].map((comment) => withLikes(comment, likes)),
+    nextCursor: next ? encodeCursor(next.createdAt, next.id) : null,
   };
 }
 

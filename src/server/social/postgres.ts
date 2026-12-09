@@ -1,5 +1,11 @@
 import pg from "pg";
+import { encodeCursor } from "./markets.ts";
 import type { CallRow, CommentRow, Side, SocialRepo } from "./types.ts";
+
+const COMMENT_SQL = `select c.id, c.market_id as market_key, c.author, c.parent_id, c.body, c.created_at,
+                c.holder_side, c.holder_shares, c.hidden,
+                (select count(*) from social_likes l where l.subject = c.id) as likes
+         from social_comments c`;
 
 type Row = Record<string, unknown>;
 
@@ -119,18 +125,46 @@ export function createPostgresRepo(connectionString: string): SocialRepo {
         ],
       );
     },
-    async listComments(marketKey) {
-      const rows = await q(
-        `select c.id, c.market_id as market_key, c.author, c.parent_id, c.body, c.created_at,
-                c.holder_side, c.holder_shares, c.hidden,
-                (select count(*) from social_likes l where l.subject = c.id) as likes
-         from social_comments c
-         where c.market_id = $1 and c.hidden = false
-         order by c.created_at asc
-         limit 300`,
-        [marketKey],
-      );
-      return rows.map(commentOf);
+    async getComment(id) {
+      const rows = await q(`${COMMENT_SQL} where c.id = $1 and c.hidden = false`, [id]);
+      return rows[0] ? commentOf(rows[0]) : null;
+    },
+    async listComments(marketKey, query) {
+      const limit = Math.min(Math.max(query.limit, 1), 50);
+      const params: unknown[] = [marketKey];
+      let cursorSql = "";
+      if (query.cursor) {
+        params.push(new Date(query.cursor.createdAt), query.cursor.id);
+        cursorSql = ` and (c.created_at < $2 or (c.created_at = $2 and c.id < $3))`;
+      }
+      if (query.holdersOnly) cursorSql += ` and c.holder_side is not null`;
+      params.push(limit + 1);
+      const limitParam = `$${params.length}`;
+      const roots = (
+        await q(
+          `${COMMENT_SQL}
+           where c.market_id = $1 and c.hidden = false and c.parent_id is null${cursorSql}
+           order by c.created_at desc, c.id desc
+           limit ${limitParam}`,
+          params,
+        )
+      ).map(commentOf);
+      const page = roots.slice(0, limit);
+      const next = roots.length > limit ? page[page.length - 1] : undefined;
+      const replies = page.length
+        ? (
+            await q(
+              `${COMMENT_SQL}
+               where c.hidden = false and c.parent_id = any($1::text[])
+               order by c.created_at asc`,
+              [page.map((comment) => comment.id)],
+            )
+          ).map(commentOf)
+        : [];
+      return {
+        comments: [...page, ...replies],
+        nextCursor: next ? encodeCursor(next.createdAt, next.id) : null,
+      };
     },
     async toggleLike(subject, author) {
       const key = author.toLowerCase();
@@ -222,19 +256,39 @@ export function createPostgresRepo(connectionString: string): SocialRepo {
           );
       return rows.map(callOf);
     },
-    async countSince(action, address, since) {
-      const rows = await q(
-        `select count(*)::int as n from social_actions where action = $1 and address = $2 and at_ms >= $3`,
-        [action, address.toLowerCase(), since],
-      );
-      return num(rows[0]?.n);
-    },
-    async recordAction(action, address, at) {
-      await q(`insert into social_actions (action, address, at_ms) values ($1, $2, $3)`, [
-        action,
-        address.toLowerCase(),
-        at,
-      ]);
+    async tryConsume(action, subject, rules, at) {
+      const key = subject.toLowerCase();
+      const lock = `${action}:${key}`;
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query("select pg_advisory_xact_lock(hashtext($1))", [lock]);
+        for (const rule of rules) {
+          const rows = await client.query(
+            `select count(*)::int as n from social_actions where action = $1 and address = $2 and at_ms >= $3 and at_ms <= $4`,
+            [action, key, at - rule.windowMs, at],
+          );
+          if (Number(rows.rows[0]?.n ?? 0) >= rule.max) {
+            await client.query("rollback");
+            return false;
+          }
+        }
+        await client.query(
+          `insert into social_actions (action, address, at_ms) values ($1, $2, $3)`,
+          [action, key, at],
+        );
+        await client.query("commit");
+        return true;
+      } catch (error) {
+        try {
+          await client.query("rollback");
+        } catch {
+          // The connection may already be closed.
+        }
+        throw error;
+      } finally {
+        client.release();
+      }
     },
   };
 }
