@@ -103,7 +103,7 @@ contract CreateMainnetMarkets is Script, StdCheats {
             globalFromEnv = vm.envOr("GLOBAL_CAP", DEFAULT_GLOBAL);
             walletCap = vm.envOr("WALLET_CAP", DEFAULT_WALLET);
         }
-        require(seed >= 100 * UNIT, "seed below 100 USDC");
+        require(seed >= 40 * UNIT, "seed below 40 USDC");
         require(marketCap >= seed, "market cap below seed");
 
         Spec[] memory specs = _selected();

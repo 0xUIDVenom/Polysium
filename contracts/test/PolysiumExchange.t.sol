@@ -527,6 +527,48 @@ contract PolysiumExchangeTest is Test {
         vm.stopPrank();
     }
 
+    function test_seedOf40UsdcOpensAndWalletCapDoesNotBlockIt() public {
+        ex.setWalletCap(10 * UNIT);
+        uint256 id = ex.createMarket(
+            "Will HYPE be at or above $60 at 16:00 UTC on Dec 22, 2026?",
+            "YES if the Coinbase print is at or above $60.",
+            "crypto",
+            "HYPE",
+            _names(2),
+            false,
+            uint64(block.timestamp + 7 days),
+            address(this),
+            0,
+            0,
+            40 * UNIT,
+            400 * UNIT,
+            "https://www.coinbase.com/advanced-trade/spot/HYPE-USD",
+            460000000000000000
+        );
+        assertGt(ex.priceWad(id, 0), 0);
+        assertEq(quote.balanceOf(address(ex)), 40 * UNIT);
+        vm.prank(alice);
+        vm.expectRevert(PolysiumExchange.CapExceeded.selector);
+        ex.buy(id, 0, 11 * UNIT, 0);
+        vm.expectRevert(PolysiumExchange.SeedTooSmall.selector);
+        ex.createMarket(
+            "x",
+            "y",
+            "crypto",
+            "t",
+            _names(2),
+            false,
+            uint64(block.timestamp + 3 days),
+            address(this),
+            0,
+            0,
+            39 * UNIT,
+            400 * UNIT,
+            "https://example.test",
+            0
+        );
+    }
+
     function test_quoteMustUseSixDecimals() public {
         BadDecimals bad = new BadDecimals();
         vm.expectRevert(PolysiumExchange.BadQuote.selector);

@@ -1,0 +1,551 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, toHex } from "viem";
+import { Shell } from "@/components/shell";
+import { elysium } from "@/lib/chains";
+import {
+  GAS_UNITS,
+  LAUNCH_CHAIN_ID,
+  LAUNCH_OWNER,
+  LAUNCH_USDC,
+  deploymentJson,
+  exchangeDeployArtifact,
+  gasUnitsTotal,
+  launchCaps,
+  launchMarkets,
+} from "@/lib/admin-deploy";
+
+export const Route = createFileRoute("/admin/deploy")({
+  head: () => ({
+    meta: [
+      { title: "Deploy · Polysium" },
+      { name: "description", content: "Owner deploy for the first two HYPE markets." },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: DeployPage,
+});
+
+const MARKETS = launchMarkets();
+const ABI = exchangeDeployArtifact.abi as Abi;
+const ZERO = "0x0000000000000000000000000000000000000000";
+const STORE = "polysium.admin-deploy.v1";
+
+const erc20Abi = [
+  {
+    type: "function",
+    name: "approve",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "balanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+] as const;
+
+type Eip1193 = {
+  request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  isRabby?: boolean;
+  providers?: Eip1193[];
+};
+
+type SavedMarket = { id: string; marketId: string; hash: string };
+
+type Saved = {
+  exchange: string;
+  deployBlock: string;
+  markets: SavedMarket[];
+};
+
+type CheckRow = { label: string; ok: boolean; detail: string };
+
+const publicClient = createPublicClient({ chain: elysium, transport: http(elysium.rpcUrls.default.http[0]) });
+
+function rabbyProvider(): Eip1193 | null {
+  if (typeof window === "undefined") return null;
+  const root = (window as unknown as { ethereum?: Eip1193 }).ethereum;
+  if (!root) return null;
+  const list = root.providers?.length ? root.providers : [root];
+  return list.find((item) => item.isRabby) ?? null;
+}
+
+function same(a: string, b: string) {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+function shortError(err: unknown) {
+  const text = err instanceof Error ? err.message : String(err);
+  if (/user rejected|user denied/i.test(text)) return "Request rejected in Rabby.";
+  return text.replace(/\s*Request Arguments:[\s\S]*$/, "").slice(0, 220);
+}
+
+function cents(wad: bigint) {
+  const hundredths = (wad * 10_000n) / 10n ** 18n;
+  const whole = hundredths / 100n;
+  const frac = (hundredths % 100n).toString().padStart(2, "0");
+  return `${whole}.${frac}¢`;
+}
+
+function dollars(units: bigint) {
+  return `$${Number(formatUnits(units, 6)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
+function DeployPage() {
+  const [account, setAccount] = useState("");
+  const [chainId, setChainId] = useState(0);
+  const [hasRabby, setHasRabby] = useState(false);
+  const [seed, setSeed] = useState("40000000");
+  const [marketCap, setMarketCap] = useState("400000000");
+  const [walletCap, setWalletCap] = useState("10000000");
+  const [globalCap, setGlobalCap] = useState("2000000000");
+  const [exchange, setExchange] = useState("");
+  const [deployBlock, setDeployBlock] = useState("0");
+  const [created, setCreated] = useState<SavedMarket[]>([]);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [gasPrice, setGasPrice] = useState(0n);
+  const [hypeBalance, setHypeBalance] = useState(0n);
+  const [checks, setChecks] = useState<CheckRow[]>([]);
+  const [copied, setCopied] = useState(false);
+
+  const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
+  const ownerOk = same(account, LAUNCH_OWNER);
+  const onMainnet = chainId === LAUNCH_CHAIN_ID;
+  const canSend = Boolean(account) && ownerOk && onMainnet && caps.ok && !busy;
+
+  useEffect(() => {
+    setHasRabby(Boolean(rabbyProvider()));
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || "null") as Saved | null;
+      if (saved?.exchange) {
+        setExchange(saved.exchange);
+        setDeployBlock(saved.deployBlock || "0");
+        setCreated(saved.markets ?? []);
+      }
+    } catch {
+      /* a bad local value just means the form starts empty */
+    }
+    void publicClient.getGasPrice().then(setGasPrice).catch(() => setGasPrice(0n));
+    void publicClient.getBalance({ address: LAUNCH_OWNER }).then(setHypeBalance).catch(() => setHypeBalance(0n));
+  }, []);
+
+  function remember(next: Saved) {
+    setExchange(next.exchange);
+    setDeployBlock(next.deployBlock);
+    setCreated(next.markets);
+    localStorage.setItem(STORE, JSON.stringify(next));
+  }
+
+  async function connect() {
+    setError("");
+    const provider = rabbyProvider();
+    if (!provider) {
+      setError("Rabby is not installed in this browser.");
+      return;
+    }
+    const accounts = (await provider.request({ method: "eth_requestAccounts" })) as string[];
+    const next = accounts[0] ?? "";
+    setAccount(next);
+    const hex = (await provider.request({ method: "eth_chainId" })) as string;
+    setChainId(Number(hex));
+  }
+
+  async function switchChain() {
+    setError("");
+    const provider = rabbyProvider();
+    if (!provider) return;
+    const chainHex = toHex(LAUNCH_CHAIN_ID);
+    try {
+      await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainHex }] });
+    } catch (err) {
+      const missing = shortError(err).includes("4902") || shortError(err).toLowerCase().includes("unrecognized");
+      if (!missing) {
+        setError(shortError(err));
+        return;
+      }
+      await provider.request({
+        method: "wallet_addEthereumChain",
+        params: [
+          {
+            chainId: chainHex,
+            chainName: "Elysium",
+            nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+            rpcUrls: ["https://rpc.elysium.kinetiq.xyz"],
+            blockExplorerUrls: [elysium.blockExplorers.default.url],
+          },
+        ],
+      });
+    }
+    const hex = (await provider.request({ method: "eth_chainId" })) as string;
+    setChainId(Number(hex));
+  }
+
+  function wallet() {
+    const provider = rabbyProvider();
+    if (!provider || !account) throw new Error("Connect Rabby first.");
+    return createWalletClient({ account: account as Address, chain: elysium, transport: custom(provider) });
+  }
+
+  async function run(label: string, send: () => Promise<Hash>) {
+    setBusy(label);
+    setError("");
+    setNote("");
+    try {
+      const hash = await send();
+      const receipt = await publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") throw new Error(`${label} reverted.`);
+      setNote(`${label} confirmed.`);
+      return receipt;
+    } catch (err) {
+      setError(shortError(err));
+      return null;
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function deploy() {
+    if (!caps.ok) return;
+    const receipt = await run("Deploy exchange", () =>
+      wallet().deployContract({
+        abi: ABI,
+        bytecode: exchangeDeployArtifact.bytecode,
+        args: [LAUNCH_USDC, account as Address],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!receipt?.contractAddress) return;
+    remember({ exchange: receipt.contractAddress, deployBlock: receipt.blockNumber.toString(), markets: [] });
+  }
+
+  async function setCaps(kind: "global" | "wallet") {
+    if (!caps.ok || !exchange) return;
+    const receipt = await run(kind === "global" ? "Set global cap" : "Set wallet cap", () =>
+      wallet().writeContract({
+        address: exchange as Address,
+        abi: ABI,
+        functionName: kind === "global" ? "setGlobalCap" : "setWalletCap",
+        args: [kind === "global" ? caps.global : caps.wallet],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt) setNote(kind === "global" ? `Global cap set to ${dollars(caps.global)}.` : `Wallet cap set to ${dollars(caps.wallet)}.`);
+  }
+
+  async function approve() {
+    if (!caps.ok || !exchange) return;
+    const receipt = await run("Approve USDC", () =>
+      wallet().writeContract({
+        address: LAUNCH_USDC,
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [exchange as Address, caps.approve],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt) setNote(`Approved ${dollars(caps.approve)} USDC.`);
+  }
+
+  async function createOne(index: number) {
+    if (!caps.ok || !exchange) return;
+    const market = MARKETS[index];
+    if (!market) return;
+    if (created.some((row) => row.id === market.id)) return;
+    const before = await publicClient.readContract({
+      address: exchange as Address,
+      abi: ABI,
+      functionName: "marketCount",
+    });
+    const receipt = await run(`Create ${market.id}`, () =>
+      wallet().writeContract({
+        address: exchange as Address,
+        abi: ABI,
+        functionName: "createMarket",
+        args: [
+          market.question,
+          market.rules,
+          market.category,
+          market.tag,
+          ["Yes", "No"],
+          false,
+          market.endTime,
+          account as Address,
+          0,
+          0,
+          caps.seed,
+          caps.market,
+          market.source,
+          market.priceWad,
+        ],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!receipt) return;
+    const next = [...created, { id: market.id, marketId: (before as bigint).toString(), hash: receipt.transactionHash }];
+    remember({ exchange, deployBlock, markets: next });
+  }
+
+  async function refreshChecks() {
+    if (!exchange) return;
+    setError("");
+    try {
+      const address = exchange as Address;
+      const [owner, pending, fees, quoteBalance, count] = await Promise.all([
+        publicClient.readContract({ address, abi: ABI, functionName: "owner" }),
+        publicClient.readContract({ address, abi: ABI, functionName: "pendingOwner" }),
+        publicClient.readContract({ address, abi: ABI, functionName: "feeRecipient" }),
+        publicClient.readContract({ address: LAUNCH_USDC, abi: erc20Abi, functionName: "balanceOf", args: [address] }),
+        publicClient.readContract({ address, abi: ABI, functionName: "marketCount" }),
+      ]);
+      const rows: CheckRow[] = [
+        { label: "owner()", ok: same(String(owner), account || LAUNCH_OWNER), detail: String(owner) },
+        { label: "pendingOwner() == 0", ok: same(String(pending), ZERO), detail: String(pending) },
+        { label: "feeRecipient()", ok: same(String(fees), account || LAUNCH_OWNER), detail: String(fees) },
+        {
+          label: "Exchange USDC balance",
+          ok: created.length === 0 ? (quoteBalance as bigint) === 0n : (quoteBalance as bigint) === (caps.ok ? caps.seed * BigInt(created.length) : 0n),
+          detail: `${formatUnits(quoteBalance as bigint, 6)} USDC`,
+        },
+        { label: "marketCount()", ok: (count as bigint) >= BigInt(created.length), detail: String(count) },
+      ];
+      for (const market of created) {
+        const summary = (await publicClient.readContract({
+          address,
+          abi: ABI,
+          functionName: "summary",
+          args: [BigInt(market.marketId)],
+        })) as { resolver: string };
+        const yes = (await publicClient.readContract({
+          address,
+          abi: ABI,
+          functionName: "priceWad",
+          args: [BigInt(market.marketId), 0],
+        })) as bigint;
+        const no = (await publicClient.readContract({
+          address,
+          abi: ABI,
+          functionName: "priceWad",
+          args: [BigInt(market.marketId), 1],
+        })) as bigint;
+        rows.push({
+          label: `${market.id} resolver`,
+          ok: same(summary.resolver, account || LAUNCH_OWNER),
+          detail: summary.resolver,
+        });
+        rows.push({
+          label: `${market.id} prices`,
+          ok: yes > 0n && no > 0n && yes + no > 990000000000000000n && yes + no < 1010000000000000000n,
+          detail: `Yes ${cents(yes)} · No ${cents(no)}`,
+        });
+      }
+      setChecks(rows);
+    } catch (err) {
+      setError(shortError(err));
+    }
+  }
+
+  const json = exchange
+    ? JSON.stringify(
+        deploymentJson({
+          exchange,
+          feeRecipient: account || LAUNCH_OWNER,
+          resolver: account || LAUNCH_OWNER,
+          owner: account || LAUNCH_OWNER,
+          deployBlock,
+        }),
+        null,
+        2,
+      )
+    : "";
+
+  const gasCost = gasPrice > 0n ? gasUnitsTotal() * gasPrice : 0n;
+  const hype = gasCost > 0n ? formatUnits(gasCost, 18) : "";
+  const held = hypeBalance > 0n ? formatUnits(hypeBalance, 18) : "";
+  const gasFits = gasCost > 0n && hypeBalance > gasCost * 5n;
+
+  return (
+    <Shell>
+      <article className="mx-auto max-w-2xl">
+        <p className="text-xs font-semibold tracking-wide text-[#c5ceff] uppercase">Owner only</p>
+        <h1 className="mt-2 text-3xl font-semibold text-fg">Deploy the first two markets</h1>
+        <p className="mt-3 text-sm leading-relaxed text-muted">
+          Sign each step in Rabby with {LAUNCH_OWNER}. This page is not in the nav. The contract owner, the resolver, and the fee recipient are the connected address. The seed floor is $40 so both markets fit in the USDC balance.
+        </p>
+        <p className="mt-3 text-sm leading-relaxed text-muted">
+          Wallet cap is the most one wallet can spend buying into one market. It does not limit the seed. Market cap is the most collateral one market can hold. Global cap is the ceiling across every market. A wallet cap of $10 still allows the $40 seed.
+        </p>
+        {hype ? (
+          <p className="mt-3 text-sm text-fg">
+            At the current gas price these six transactions use about {Number(hype).toFixed(6)} HYPE.
+            {held ? ` This wallet holds ${Number(held).toFixed(4)} HYPE.` : ""}
+            {gasFits ? " That covers the deploy with room to spare." : held ? " That is tight against the HYPE balance. Stop and check the gas price." : ""}
+          </p>
+        ) : null}
+
+        <section className="mt-8 grid gap-3 sm:grid-cols-2">
+          <Field label="SEED" hint="40000000 = $40" value={seed} onChange={setSeed} />
+          <Field label="MARKET_CAP" hint="400000000 = $400" value={marketCap} onChange={setMarketCap} />
+          <Field label="WALLET_CAP" hint="10000000 = $10" value={walletCap} onChange={setWalletCap} />
+          <Field label="GLOBAL_CAP" hint="2000000000 = $2,000" value={globalCap} onChange={setGlobalCap} />
+        </section>
+        {!caps.ok ? <p className="mt-3 text-sm text-down">{caps.message}</p> : null}
+
+        <ol className="mt-8 space-y-4">
+          <Step n="1" title="Connect Rabby and switch to Elysium">
+            <p className="text-sm text-muted">
+              {hasRabby ? "Rabby is installed." : "Install Rabby, then reload this page."}{" "}
+              {account ? `Connected ${account}.` : "Not connected."} {chainId ? `Chain ${chainId}.` : ""}
+            </p>
+            {!ownerOk && account ? <p className="mt-2 text-sm text-down">Switch Rabby to {LAUNCH_OWNER}.</p> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Action disabled={Boolean(busy)} onClick={() => void connect()}>
+                Connect Rabby
+              </Action>
+              <Action disabled={!account || Boolean(busy)} onClick={() => void switchChain()}>
+                Switch or add chain 99901
+              </Action>
+            </div>
+          </Step>
+
+          <Step n="2" title="Deploy the exchange, then set the caps">
+            <p className="text-sm text-muted">
+              The constructor sets the fee recipient to the connected wallet and the owner to that same wallet. pendingOwner stays zero. Then set the two caps. Creating a market reverts while the global cap is zero.
+            </p>
+            {exchange ? <p className="mt-2 text-sm text-fg break-all">Exchange {exchange}</p> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Action disabled={!canSend || Boolean(exchange)} onClick={() => void deploy()}>
+                Deploy exchange
+              </Action>
+              <Action disabled={!canSend || !exchange} onClick={() => void setCaps("global")}>
+                Set global cap
+              </Action>
+              <Action disabled={!canSend || !exchange} onClick={() => void setCaps("wallet")}>
+                Set wallet cap
+              </Action>
+            </div>
+          </Step>
+
+          <Step n="3" title="Approve USDC">
+            <p className="text-sm text-muted">
+              Approves {caps.ok ? dollars(caps.approve) : "the two seeds"} of {LAUNCH_USDC} to the exchange. At the default seed that is exactly 80 USDC.
+            </p>
+            <div className="mt-3">
+              <Action disabled={!canSend || !exchange} onClick={() => void approve()}>
+                Approve {caps.ok ? dollars(caps.approve) : "USDC"}
+              </Action>
+            </div>
+          </Step>
+
+          <Step n="4" title="Create the two HYPE markets">
+            <ul className="space-y-2 text-sm text-muted">
+              {MARKETS.map((market) => (
+                <li key={market.id}>
+                  {market.id}: {market.question}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {MARKETS.map((market, index) => (
+                <Action
+                  key={market.id}
+                  disabled={!canSend || !exchange || created.some((row) => row.id === market.id) || (index > 0 && !created.some((row) => row.id === MARKETS[0]?.id))}
+                  onClick={() => void createOne(index)}
+                >
+                  {created.some((row) => row.id === market.id) ? `${market.id} created` : `Create ${market.id}`}
+                </Action>
+              ))}
+            </div>
+          </Step>
+
+          <Step n="5" title="Post-deploy checks">
+            <Action disabled={!exchange || Boolean(busy)} onClick={() => void refreshChecks()}>
+              Read checks
+            </Action>
+            <ul className="mt-3 space-y-2">
+              {checks.map((row) => (
+                <li key={row.label} className="text-sm">
+                  <span className={row.ok ? "text-up" : "text-down"}>{row.ok ? "Pass" : "Fail"}</span>
+                  <span className="ml-2 text-fg">{row.label}</span>
+                  <span className="mt-0.5 block break-all text-muted">{row.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </Step>
+
+          <Step n="6" title="Deployment JSON">
+            <pre className="overflow-x-auto rounded-xl border border-line bg-surface p-3 text-xs text-fg">{json || "Deploy first. The JSON appears here."}</pre>
+            <div className="mt-3">
+              <Action
+                disabled={!json}
+                onClick={() => {
+                  void navigator.clipboard.writeText(json).then(() => {
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1500);
+                  });
+                }}
+              >
+                {copied ? "Copied" : "Copy JSON"}
+              </Action>
+            </div>
+          </Step>
+        </ol>
+
+        {busy ? <p className="mt-4 text-sm text-fg">Waiting for {busy}…</p> : null}
+        {note ? <p className="mt-2 text-sm text-up">{note}</p> : null}
+        {error ? <p className="mt-2 text-sm text-down">{error}</p> : null}
+      </article>
+    </Shell>
+  );
+}
+
+function Field({ label, hint, value, onChange }: { label: string; hint: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="block text-sm">
+      <span className="font-semibold text-fg">{label}</span>
+      <input
+        value={value}
+        inputMode="numeric"
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-[#8B9CFF]"
+      />
+      <span className="mt-1 block text-xs text-muted">{hint}</span>
+    </label>
+  );
+}
+
+function Step({ n, title, children }: { n: string; title: string; children: ReactNode }) {
+  return (
+    <li className="rounded-2xl border border-line bg-surface/40 p-4">
+      <h2 className="text-base font-semibold text-fg">
+        {n}. {title}
+      </h2>
+      <div className="mt-2">{children}</div>
+    </li>
+  );
+}
+
+function Action({ children, disabled, onClick }: { children: ReactNode; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="h-11 rounded-lg bg-[#8B9CFF] px-4 text-sm font-semibold text-[#0C0E13] disabled:opacity-40"
+    >
+      {children}
+    </button>
+  );
+}

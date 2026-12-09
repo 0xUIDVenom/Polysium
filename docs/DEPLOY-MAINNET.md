@@ -18,7 +18,7 @@ The quote token is USDC at `0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`. The scr
 
 Tier 0 is four HYPE markets: at or above $56 and $64 on Dec 15, $60 on Dec 22 (opening price 0.46), and $58 on Dec 31. `TIER=0` creates those four. `SEED-PLAN.md` was not in this checkout, so the other opening prices are the `yes` field from `src/data/launch-catalog.json` (for example BTC Dec 15 is 0.48). The three HYPE strikes that are not in that file open at 0.50. Edit the JSON before you sign if you want different openings.
 
-On chain 99901 the script reads `SEED`, `MARKET_CAP`, `WALLET_CAP`, and `GLOBAL_CAP` from the environment only. If any one is unset, it reverts. It does not keep those numbers in `deployments/99901.json`. The contract still rejects a seed under $100. These presets are documentation only. Copy the one you want into the environment yourself:
+On chain 99901 the script reads `SEED`, `MARKET_CAP`, `WALLET_CAP`, and `GLOBAL_CAP` from the environment only. If any one is unset, it reverts. It does not keep those numbers in `deployments/99901.json`. The contract rejects a seed under $40. These presets are documentation only. Copy the one you want into the environment yourself:
 
 ```bash
 # $250 seed

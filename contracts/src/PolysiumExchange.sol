@@ -29,7 +29,8 @@ contract PolysiumExchange {
     /// @notice Launch fee is zero. A later redeploy can raise this.
     uint16 public constant MAX_FEE_BPS = 0;
     uint256 public constant MIN_RESERVE = 1e6;
-    uint256 public constant MIN_SEED = 100e6;
+    /// @notice $40. Two markets at this seed fit in a ~$100 USDC balance and leave a reserve.
+    uint256 public constant MIN_SEED = 40e6;
     /// @notice Smallest buy or split, in quote units (1 USDC at 6 decimals).
     uint256 public constant MIN_ORDER = 1e6;
     /// @notice Opening price of outcome 0, in 1e18 wad. Pass 0 to open uniform.
