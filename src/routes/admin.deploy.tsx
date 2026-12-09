@@ -7,7 +7,9 @@ import {
   elysium,
   exchangeAddress as recordedExchange,
   feeReserveAddress as recordedReserve,
+  roundsAddress as recordedRounds,
   swapHelperAddress as recordedSwap,
+  twapSourceAddress as recordedTwap,
 } from "@/lib/chains";
 import { AERO_HYPE_USDC, RAMSES_HYPE_USDC } from "@/lib/elysium-dex";
 import roundsArtifact from "@/lib/rounds-deploy.json";
@@ -109,6 +111,33 @@ type CheckRow = { label: string; ok: boolean; detail: string };
 
 const publicClient = createPublicClient({ chain: elysium, transport: http(elysium.rpcUrls.default.http[0]) });
 
+const roundsViewAbi = [
+  { type: "function", name: "owner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+  {
+    type: "function",
+    name: "assets",
+    stateMutability: "view",
+    inputs: [{ name: "id", type: "bytes32" }],
+    outputs: [
+      { name: "symbol", type: "string" },
+      { name: "source", type: "address" },
+      { name: "window", type: "uint32" },
+      { name: "minMoveBps", type: "uint16" },
+      { name: "walletCap", type: "uint256" },
+      { name: "globalCap", type: "uint256" },
+      { name: "bonus", type: "uint256" },
+      { name: "paused", type: "bool" },
+      { name: "exists", type: "bool" },
+    ],
+  },
+] as const;
+
+function assetAlreadyAdded(value: unknown) {
+  if (Array.isArray(value)) return Boolean(value[8]);
+  if (value && typeof value === "object" && "exists" in value) return Boolean((value as { exists?: boolean }).exists);
+  return false;
+}
+
 function rabbyProvider(): Eip1193 | null {
   if (typeof window === "undefined") return null;
   const root = (window as unknown as { ethereum?: Eip1193 }).ethereum;
@@ -165,12 +194,16 @@ function DeployPage() {
   const [swapOwnerRead, setSwapOwnerRead] = useState("");
   const [kntqIds, setKntqIds] = useState<Record<string, string>>({});
   const [kntqAllowance, setKntqAllowance] = useState<bigint | null>(null);
-  const [roundsAddr, setRoundsAddr] = useState("");
+  const [roundsAddr, setRoundsAddr] = useState<string>(recordedRounds);
   const [liveCaps, setLiveCaps] = useState("");
   const [queuedCaps, setQueuedCaps] = useState("");
   const [reserveBal, setReserveBal] = useState("");
   const [liveFee, setLiveFee] = useState("");
-  const [twapAddr, setTwapAddr] = useState("");
+  const [twapAddr, setTwapAddr] = useState<string>(recordedTwap);
+  const [roundsCode, setRoundsCode] = useState<"checking" | "code" | "empty" | "unread">(recordedRounds ? "checking" : "empty");
+  const [twapCode, setTwapCode] = useState<"checking" | "code" | "empty" | "unread">(recordedTwap ? "checking" : "empty");
+  const [redeployAnyway, setRedeployAnyway] = useState(false);
+  const [hypeAdded, setHypeAdded] = useState(false);
   const [roundWallet, setRoundWallet] = useState("");
   const [roundGlobal, setRoundGlobal] = useState("");
   const [roundMin, setRoundMin] = useState("");
@@ -198,6 +231,8 @@ function DeployPage() {
       }
       setFeeReserve(recordedReserve || localStorage.getItem(RESERVE_STORE) || "");
       setSwapHelper(recordedSwap || localStorage.getItem(HELPER_STORE) || "");
+      setRoundsAddr(recordedRounds || "");
+      setTwapAddr(recordedTwap || "");
       setSafeOwner(localStorage.getItem(SAFE_STORE) || LAUNCH_OWNER);
     } catch {
       /* a bad local value just means the form starts empty */
@@ -205,6 +240,38 @@ function DeployPage() {
     void publicClient.getGasPrice().then(setGasPrice).catch(() => setGasPrice(0n));
     void publicClient.getBalance({ address: LAUNCH_OWNER }).then(setHypeBalance).catch(() => setHypeBalance(0n));
   }, []);
+
+  useEffect(() => {
+    let cancel = false;
+    async function readCode(address: `0x${string}` | "", set: (next: "checking" | "code" | "empty" | "unread") => void) {
+      if (!address) {
+        set("empty");
+        return;
+      }
+      set("checking");
+      try {
+        const code = await publicClient.getCode({ address });
+        if (!cancel) set(code && code !== "0x" ? "code" : "empty");
+      } catch {
+        if (!cancel) set("unread");
+      }
+    }
+    void readCode(recordedRounds, setRoundsCode);
+    void readCode(recordedTwap, setTwapCode);
+    if (recordedRounds) {
+      void publicClient
+        .readContract({ address: recordedRounds, abi: roundsViewAbi, functionName: "assets", args: [hypeId] })
+        .then((row) => {
+          if (!cancel) setHypeAdded(assetAlreadyAdded(row));
+        })
+        .catch(() => {
+          if (!cancel) setHypeAdded(false);
+        });
+    }
+    return () => {
+      cancel = true;
+    };
+  }, [hypeId]);
 
   useEffect(() => {
     if (!isAddress(safeOwner)) {
@@ -433,6 +500,8 @@ function DeployPage() {
   }
 
   const ownerAllowed = ownerCode === "safe" || (ownerCode === "eoa" && eoaAck);
+  const roundsLocked = Boolean(recordedRounds) && roundsCode !== "empty";
+  const twapLocked = Boolean(recordedTwap) && twapCode !== "empty";
 
   async function deployReserve() {
     if (!isAddress(safeOwner) || !ownerAllowed) return;
@@ -604,6 +673,7 @@ function DeployPage() {
 
   async function deployRounds() {
     if (!feeReserve || !ownerAllowed) return;
+    if (recordedRounds && roundsCode !== "empty" && !redeployAnyway) return;
     const receipt = await run("Deploy rounds", () =>
       wallet().deployContract({
         abi: roundsArtifact.abi as Abi,
@@ -618,6 +688,7 @@ function DeployPage() {
 
   async function deployTwap() {
     if (!ownerAllowed) return;
+    if (recordedTwap && twapCode !== "empty" && !redeployAnyway) return;
     const receipt = await run("Deploy TWAP source", () =>
       wallet().deployContract({
         abi: twapArtifact.abi as Abi,
@@ -675,10 +746,38 @@ function DeployPage() {
   }
 
   async function addHypeAsset() {
-    if (!roundsAddr || !twapAddr || !roundCaps || !ownerAllowed) return;
+    if (!recordedRounds || !recordedTwap || !roundCaps || !ownerAllowed || !account) return;
+    const roundsTarget: Address = recordedRounds;
+    const twapTarget: Address = recordedTwap;
+    setError("");
+    try {
+      const owner = (await publicClient.readContract({
+        address: roundsTarget,
+        abi: roundsViewAbi,
+        functionName: "owner",
+      })) as Address;
+      if (!same(owner, account)) {
+        setError(`Rounds owner is ${owner}. This wallet cannot add HYPE.`);
+        return;
+      }
+      const existing = await publicClient.readContract({
+        address: roundsTarget,
+        abi: roundsViewAbi,
+        functionName: "assets",
+        args: [hypeId],
+      });
+      if (assetAlreadyAdded(existing)) {
+        setHypeAdded(true);
+        setError("HYPE is already added on the recorded Rounds contract.");
+        return;
+      }
+    } catch (err) {
+      setError(shortError(err));
+      return;
+    }
     const fed = await run("Set HYPE pools", () =>
       wallet().writeContract({
-        address: twapAddr as Address,
+        address: twapTarget,
         abi: twapArtifact.abi as Abi,
         functionName: "setFeed",
         args: [hypeId, RAMSES_HYPE_USDC, AERO_HYPE_USDC, true, 18, 6, Number(roundDeviation), Number(roundMinMove), BigInt(roundMin)],
@@ -689,10 +788,10 @@ function DeployPage() {
     if (!fed) return;
     await run("Add HYPE", () =>
       wallet().writeContract({
-        address: roundsAddr as Address,
+        address: roundsTarget,
         abi: roundsArtifact.abi as Abi,
         functionName: "addAsset",
-        args: [hypeId, "HYPE", twapAddr, 300, Number(roundMinMove), BigInt(roundWallet), BigInt(roundGlobal)],
+        args: [hypeId, "HYPE", twapTarget, 300, Number(roundMinMove), BigInt(roundWallet), BigInt(roundGlobal)],
         chain: elysium,
         account: account as Address,
       }),
@@ -726,6 +825,8 @@ function DeployPage() {
             Already deployed: {recordedExchange ? `exchange ${recordedExchange.slice(0, 6)}…` : ""}
             {recordedReserve ? ` · FeeReserve ${recordedReserve.slice(0, 6)}…` : ""}
             {recordedSwap ? ` · HypeSwap ${recordedSwap.slice(0, 6)}…` : ""}
+            {recordedRounds ? ` · Rounds ${recordedRounds.slice(0, 6)}…` : ""}
+            {recordedTwap ? ` · TWAP ${recordedTwap.slice(0, 6)}…` : ""}
           </p>
         ) : null}
         <p className="mt-4 text-xs font-semibold tracking-wide text-[#c5ceff] uppercase">Owner only</p>
@@ -999,17 +1100,24 @@ function DeployPage() {
           {account && safeOwner.toLowerCase() === account.toLowerCase() ? (
             <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be a Safe address.</p>
           ) : null}
+          {roundsLocked || twapLocked ? (
+            <label className="mt-3 flex items-start gap-2 text-sm text-fg">
+              <input type="checkbox" className="mt-1" checked={redeployAnyway} onChange={(event) => setRedeployAnyway(event.target.checked)} />
+              <span>Deploy a new one anyway</span>
+            </label>
+          ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
-            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !ownerAllowed || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
-              Deploy rounds
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !ownerAllowed || (roundsLocked && !redeployAnyway)} onClick={() => void deployRounds()}>
+              {roundsLocked && !redeployAnyway ? "Already deployed" : "Deploy rounds"}
             </Action>
-            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || Boolean(twapAddr)} onClick={() => void deployTwap()}>
-              Deploy TWAP source
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || (twapLocked && !redeployAnyway)} onClick={() => void deployTwap()}>
+              {twapLocked && !redeployAnyway ? "Already deployed" : "Deploy TWAP source"}
             </Action>
-            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || !roundsAddr || !twapAddr || !roundCaps} onClick={() => void addHypeAsset()}>
-              Add HYPE rounds
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || !recordedRounds || !recordedTwap || !roundCaps || hypeAdded} onClick={() => void addHypeAsset()}>
+              {hypeAdded ? "HYPE already added" : "Add HYPE rounds"}
             </Action>
           </div>
+          <p className="mt-2 text-sm text-muted">Add HYPE rounds uses the recorded Rounds and TWAP source.</p>
           <div className="mt-3">
             <Action disabled={!roundsAddr || Boolean(busy)} onClick={() => void readRoundStatus()}>
               Read caps and fees

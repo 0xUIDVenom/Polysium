@@ -40,12 +40,14 @@ function RoundsBody() {
   const [busy, setBusy] = useState(false);
   const count = useReadContract({
     address: roundsAddress || undefined,
+    chainId: activeChain.id,
     abi: roundsAbi,
     functionName: "assetCount",
     query: { enabled: Boolean(roundsAddress) && !roundsDemo, refetchInterval: 15_000 },
   });
   const assetId = useReadContract({
     address: roundsAddress || undefined,
+    chainId: activeChain.id,
     abi: roundsAbi,
     functionName: "assetIds",
     args: [0n],
@@ -53,6 +55,7 @@ function RoundsBody() {
   });
   const asset = useReadContract({
     address: roundsAddress || undefined,
+    chainId: activeChain.id,
     abi: roundsAbi,
     functionName: "assets",
     args: assetId.data ? [assetId.data] : undefined,
@@ -60,6 +63,7 @@ function RoundsBody() {
   });
   const next = useReadContract({
     address: roundsAddress || undefined,
+    chainId: activeChain.id,
     abi: roundsAbi,
     functionName: "nextLock",
     args: assetId.data ? [assetId.data] : undefined,
@@ -67,6 +71,7 @@ function RoundsBody() {
   });
   const fee = useReadContract({
     address: roundsAddress || undefined,
+    chainId: activeChain.id,
     abi: roundsAbi,
     functionName: "feeBps",
     query: { enabled: Boolean(roundsAddress) && !roundsDemo },
@@ -79,6 +84,7 @@ function RoundsBody() {
   const nextLock = now == null ? null : roundsDemo || next.data == null ? nextBoundary(now, windowSec) : Number(next.data);
   const betRound = useReadContract({
     address: roundsAddress || undefined,
+    chainId: activeChain.id,
     abi: roundsAbi,
     functionName: "roundResult",
     args: assetId.data && nextLock != null ? [assetId.data, BigInt(nextLock)] : undefined,

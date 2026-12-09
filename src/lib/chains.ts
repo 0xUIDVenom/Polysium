@@ -51,6 +51,7 @@ export const feeReserveAddress =
 export const swapHelperAddress =
   addr("VITE_SWAP_HELPER") || (chainTarget === "mainnet" ? deployedAddr(deployed.swapHelper ?? "") : "");
 export const roundsAddress = chainTarget === "mainnet" ? deployedAddr(deployed.rounds ?? "") : "";
+export const twapSourceAddress = chainTarget === "mainnet" ? deployedAddr(deployed.twapSource ?? "") : "";
 export const exchangeConfigured = Boolean(exchangeAddress && quoteAddress);
 export const mainnetBeta =
   chainTarget === "mainnet" && String(import.meta.env.VITE_MAINNET_BETA ?? "true").toLowerCase() !== "false";
