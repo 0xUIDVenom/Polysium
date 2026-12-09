@@ -1,11 +1,16 @@
-import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { createRootRoute, HeadContent, Outlet, Scripts, useRouterState } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { AgeGate } from "@/components/age-gate";
 import { Providers } from "@/components/providers";
 import { NotFound } from "@/components/not-found";
+import { Mark } from "@/components/mark";
+import { splashFlagOn, splashLocked } from "@/lib/splash";
 import { Toaster } from "sonner";
 import appCss from "../styles.css?url";
+
+const splashOn = splashFlagOn(import.meta.env.VITE_SPLASH as string | undefined);
 
 export const Route = createRootRoute({
   notFoundComponent: NotFound,
@@ -13,7 +18,8 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Polysium — The prediction market for Elysium" },
+      { title: splashOn ? "Polysium" : "Polysium — The prediction market for Elysium" },
+      ...(splashOn ? [{ name: "robots", content: "noindex" }] : []),
       { name: "description", content: "The prediction market for Elysium." },
       { name: "theme-color", content: "#0c0e13" },
       { property: "og:title", content: "Polysium" },
@@ -42,23 +48,47 @@ export const Route = createRootRoute({
       },
     ],
   }),
-  component: () => (
+  component: RootDocument,
+});
+
+function RootDocument() {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const locked = splashLocked(import.meta.env.VITE_SPLASH as string | undefined, path);
+  useEffect(() => {
+    if (!locked) return;
+    document.title = "Polysium";
+  }, [locked, path]);
+  return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
         <PreviewHostBridge />
-        <Providers>
-          <AuthProvider>
-            <AgeGate>
-              <Outlet />
-            </AgeGate>
-          </AuthProvider>
-        </Providers>
-        <Toaster theme="dark" position="bottom-center" />
+        {locked ? (
+          <Splash />
+        ) : (
+          <>
+            <Providers>
+              <AuthProvider>
+                <AgeGate>
+                  <Outlet />
+                </AgeGate>
+              </AuthProvider>
+            </Providers>
+            <Toaster theme="dark" position="bottom-center" />
+          </>
+        )}
         <Scripts />
       </body>
     </html>
-  ),
-});
+  );
+}
+
+function Splash() {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-bg" style={{ background: "#0c0e13" }}>
+      <Mark className="w-[clamp(160px,22vw,240px)]" title="Polysium" />
+    </div>
+  );
+}
