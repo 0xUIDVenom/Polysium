@@ -1,238 +1,662 @@
-import { useEffect, useMemo, useState } from "react";
-import { useRouterState } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { Market } from "@/lib/markets";
-import { demoMode } from "@/lib/demo";
-import { useDemoBook } from "@/lib/demo-book";
 import { useAccount, useWalletClient } from "wagmi";
-import { useQuery } from "@tanstack/react-query";
-import { useActivity, useCalls, useComments, useHolders, useSocialRefresh } from "@/lib/social/hooks";
-import { socialSource } from "@/lib/social/store";
-import { listMarketComments, postMarketComment } from "@/lib/social/api";
-import { commentMessage, shareOnX } from "@/lib/social/messages";
+import type { Market } from "@/lib/markets";
 import { COMMENT_MAX, THESIS_MAX } from "@/lib/social/types";
-import { CallCard, UserChip, handleOf } from "@/components/social/ui";
+import {
+  signInSocial,
+  signOutSocial,
+  socialGet,
+  socialSend,
+  shortAddress,
+  relativeTime,
+  SocialError,
+  type ChainView,
+  type LiveCall,
+  type LiveComment,
+  type SocialStatus,
+  type TraderBadge,
+} from "@/lib/social/live";
 
-function sideOf(market: Market, outcome: number): "yes" | "no" | "up" | "down" {
+type Tab = "comments" | "calls" | "holders" | "positions" | "activity";
+type Sort = "newest" | "top" | "holders";
+
+function sideName(market: Market, outcome: number) {
   if (market.layout === "updown") return outcome === 0 ? "up" : "down";
   return outcome === 0 ? "yes" : "no";
 }
 
-export function MarketSocial({ market }: { market: Market }) {
-  const calls = useCalls(market.id);
-  const comments = useComments(market.id);
-  const liveComments = useQuery({
-    queryKey: ["live-comments", market.id],
-    queryFn: () => listMarketComments({ data: market.id }),
-    enabled: !demoMode,
-  });
+function sideWord(market: Market, outcome: number) {
+  return sideName(market, outcome).toUpperCase();
+}
+
+export function MarketSocial({ market, marketKey }: { market: Market; marketKey?: string }) {
+  const key = marketKey ?? market.id;
+  const client = useQueryClient();
   const { address } = useAccount();
   const { data: wallet } = useWalletClient();
-  const holders = useHolders(market.id);
-  const activity = useActivity(market.id);
-  const refresh = useSocialRefresh();
-  const search = useRouterState({ select: (state) => state.location.searchStr });
-  const initial = new URLSearchParams(search).get("tab");
-  const count = calls.data?.length ?? 0;
-  const [tab, setTab] = useState(initial || "comments");
-  const [picked, setPicked] = useState(Boolean(initial));
-  useEffect(() => {
-    if (picked) return;
-    if (count > 0) {
-      setTab("calls");
-      setPicked(true);
-    }
-  }, [count, picked]);
-  const [compose, setCompose] = useState(false);
-  const [filter, setFilter] = useState<"holders" | "all">("holders");
+  const [tab, setTab] = useState<Tab>("comments");
+  const [sort, setSort] = useState<Sort>("newest");
+  const [holdersOnly, setHoldersOnly] = useState(false);
   const [body, setBody] = useState("");
-  const positions = useDemoBook((s) => s.positions);
-  const held = positions.find((row) => row.marketId === market.id);
-  const canCall = Boolean(held);
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [thesis, setThesis] = useState("");
+  const [outcome, setOutcome] = useState(0);
+  const [reporting, setReporting] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onCompose = () => setCompose(true);
-    window.addEventListener("polysium:compose", onCompose);
-    return () => window.removeEventListener("polysium:compose", onCompose);
-  }, []);
+  const status = useQuery({
+    queryKey: ["social-status"],
+    queryFn: () => socialGet<SocialStatus>("/api/social/status"),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const dark = status.isError || status.data?.mode === "disabled";
+  const session = useQuery({
+    queryKey: ["social-session"],
+    queryFn: () => socialGet<{ address: string | null }>("/api/social/auth/session"),
+    enabled: !dark,
+    retry: false,
+  });
+  const comments = useQuery({
+    queryKey: ["social-comments", key],
+    queryFn: () =>
+      socialGet<{ comments: LiveComment[]; notice?: string }>(
+        `/api/social/comments?marketKey=${encodeURIComponent(key)}`,
+      ),
+    enabled: !dark,
+    retry: false,
+    refetchInterval: 20_000,
+  });
+  const calls = useQuery({
+    queryKey: ["social-calls", key, market.onchainId],
+    queryFn: () =>
+      socialGet<{ calls: LiveCall[]; notice?: string }>(
+        `/api/social/calls?marketKey=${encodeURIComponent(key)}${market.onchainId == null ? "" : `&onchainId=${market.onchainId}`}`,
+      ),
+    enabled: !dark,
+    retry: false,
+    refetchInterval: 20_000,
+  });
+  const authors = useMemo(() => {
+    const set = new Set<string>();
+    for (const comment of comments.data?.comments ?? []) set.add(comment.author);
+    for (const call of calls.data?.calls ?? []) set.add(call.author);
+    if (address) set.add(address.toLowerCase());
+    return [...set].slice(0, 40);
+  }, [comments.data, calls.data, address]);
+  const chain = useQuery({
+    queryKey: ["social-chain", market.onchainId, authors.join(",")],
+    enabled: market.onchainId != null,
+    retry: false,
+    queryFn: () =>
+      socialGet<ChainView>(
+        `/api/social/chain?onchainId=${market.onchainId}&addresses=${authors.map(encodeURIComponent).join(",")}`,
+      ),
+    refetchInterval: 30_000,
+  });
 
-  const liveList = liveComments.data?.comments ?? [];
-  const commentCount = demoMode ? (comments.data?.length ?? 0) : liveList.length;
-  const shown = useMemo(() => {
-    const list = comments.data ?? [];
-    return filter === "holders" ? list.filter((comment) => comment.holder || !comment.parentId) : list;
-  }, [comments.data, filter]);
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["social-comments", key] });
+    void client.invalidateQueries({ queryKey: ["social-calls", key] });
+    void client.invalidateQueries({ queryKey: ["social-session"] });
+  };
 
-  const tabs = [
-    ["calls", `Callouts (${count})`],
-    ["comments", `Comments (${commentCount})`],
-    ["holders", "Holders"],
+  async function ensureSession() {
+    if (session.data?.address) return true;
+    if (!address || !wallet) {
+      toast.error("Connect a wallet to post.");
+      return false;
+    }
+    try {
+      await signInSocial(address, (message) => wallet.signMessage({ message }));
+      await client.invalidateQueries({ queryKey: ["social-session"] });
+      return true;
+    } catch (error) {
+      toast.error(error instanceof SocialError ? error.message : "Signature cancelled.");
+      return false;
+    }
+  }
+
+  const postComment = useMutation({
+    mutationFn: async () => {
+      if (!(await ensureSession())) throw new SocialError("Sign in with your wallet.", 401);
+      return socialSend("/api/social/comments", {
+        marketKey: key,
+        onchainId: market.onchainId,
+        parentId: replyTo ?? undefined,
+        body,
+      });
+    },
+    onSuccess: () => {
+      setBody("");
+      setReplyTo(null);
+      refresh();
+    },
+    onError: (error) => {
+      if (error instanceof SocialError && error.status !== 401) toast.error(error.message);
+    },
+  });
+
+  const postCall = useMutation({
+    mutationFn: async () => {
+      if (!(await ensureSession())) throw new SocialError("Sign in with your wallet.", 401);
+      return socialSend("/api/social/calls", {
+        marketKey: key,
+        onchainId: market.onchainId,
+        outcome,
+        side: sideName(market, outcome),
+        thesis,
+      });
+    },
+    onSuccess: () => {
+      setThesis("");
+      refresh();
+    },
+    onError: (error) => {
+      if (error instanceof SocialError && error.status !== 401) toast.error(error.message);
+    },
+  });
+
+  const roots = useMemo(() => {
+    const list = comments.data?.comments ?? [];
+    const hold = holdersOnly || sort === "holders";
+    const visible = hold ? list.filter((comment) => comment.holder) : list;
+    const top = visible.filter(
+      (comment) => !comment.parentId || !visible.some((item) => item.id === comment.parentId),
+    );
+    top.sort((a, b) => {
+      if (sort === "newest") return b.createdAt - a.createdAt;
+      return b.likes - a.likes || b.createdAt - a.createdAt;
+    });
+    return top;
+  }, [comments.data, holdersOnly, sort]);
+
+  const repliesOf = (id: string) => {
+    const hold = holdersOnly || sort === "holders";
+    return (comments.data?.comments ?? []).filter(
+      (comment) => comment.parentId === id && (!hold || comment.holder),
+    );
+  };
+  const badgeOf = (author: string): TraderBadge | undefined =>
+    chain.data?.traders[author.toLowerCase()];
+  const you = session.data?.address?.toLowerCase();
+  const yourPosition = chain.data?.positions.find((row) => row.address === you);
+
+  const tabs: Array<[Tab, string]> = [
+    ["comments", `Comments (${dark ? 0 : (comments.data?.comments.length ?? 0)})`],
+    ["calls", `Callouts (${dark ? 0 : (calls.data?.calls.length ?? 0)})`],
+    ["holders", "Top holders"],
+    ["positions", "Positions"],
     ["activity", "Activity"],
-  ] as const;
+  ];
 
   return (
     <section className="mt-6">
       <div className="flex gap-4 overflow-x-auto border-b border-line text-sm" role="tablist">
         {tabs.map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={`shrink-0 pb-2 ${tab === id ? "nav-underline font-semibold" : "text-muted"}`} onClick={() => { setPicked(true); setTab(id); }}>
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            className={`min-h-11 shrink-0 pb-2 ${tab === id ? "nav-underline font-semibold" : "text-muted"}`}
+            onClick={() => setTab(id)}
+          >
             {label}
           </button>
         ))}
       </div>
-      {tab === "calls" ? (
-        <div className="mt-3 space-y-3">
-          <button
-            className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-ink disabled:opacity-50"
-            disabled={!canCall && demoMode}
-            title={canCall || !demoMode ? undefined : "Buy YES or NO to call"}
-            onClick={() => setCompose(true)}
-          >
-            Post a call
-          </button>
-          {(calls.data ?? []).map((call) => <CallCard key={call.id} call={call} />)}
-          {!calls.data?.length ? <p className="text-sm text-muted">No calls on this market yet.</p> : null}
-        </div>
-      ) : null}
+
       {tab === "comments" ? (
         <div className="mt-3 space-y-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button className={`min-h-11 px-2 ${filter === "holders" ? "font-semibold text-fg" : "text-muted"}`} onClick={() => setFilter("holders")}>Holders</button>
-            <button className={`min-h-11 px-2 ${filter === "all" ? "font-semibold text-fg" : "text-muted"}`} onClick={() => setFilter("all")}>All</button>
-            <button
-              className="ml-auto min-h-11 rounded-lg border border-line px-3"
-              onClick={() => shareOnX(market.title, `${window.location.origin}/market/${market.id}`)}
-            >
-              Share on X
-            </button>
-          </div>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void (async () => {
-                if (!demoMode) {
-                  if (!address || !wallet) {
-                    toast.error("Connect a wallet to comment.");
-                    return;
-                  }
-                  const message = commentMessage(market.id, "", body.trim());
-                  const signature = await wallet.signMessage({ message });
-                  const result = await postMarketComment({
-                    data: { address, signature, marketId: market.id, body, holderSide: held ? "yes" : undefined },
-                  });
-                  if (result.error) {
-                    toast.error(result.error);
-                    return;
-                  }
-                  setBody("");
-                  void liveComments.refetch();
-                  return;
-                }
-                const result = socialSource().postComment({ marketId: market.id, body, holder: Boolean(held) });
-                if (result.error) {
-                  toast.error(result.error === "TOO_LONG" ? "Comment is too long." : result.error);
-                  return;
-                }
-                setBody("");
-                refresh();
-              })();
-            }}
-          >
-            <textarea value={body} maxLength={COMMENT_MAX} onChange={(event) => setBody(event.target.value)} placeholder={demoMode ? "Comment" : "Comment with your wallet"} className="h-20 w-full rounded-xl border border-line bg-surface p-3 text-sm" />
-            <button className="mt-2 min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink">Post</button>
-          </form>
-          {!demoMode && !liveComments.data?.configured ? <p className="text-sm text-muted">Comments coming soon.</p> : null}
-          {(demoMode ? shown : liveList).filter((comment) => !comment.parentId).map((comment) => (
-            <div key={comment.id} className="rounded-xl border border-line p-3 text-sm">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-faint">
-                <UserChip address={comment.author as `0x${string}`} xHandle={"xHandle" in comment ? comment.xHandle : null} />
-                {"holderSide" in comment && comment.holderSide ? <span>holds {comment.holderSide}{comment.holderShares ? ` ${comment.holderShares}` : ""}</span> : null}
-                {"createdAt" in comment && comment.createdAt ? <span>{new Date(comment.createdAt).toLocaleString()}</span> : null}
+          <p className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-xs text-muted">
+            Beware of external links.
+          </p>
+          {dark ? (
+            <p className="text-sm text-muted">Comments coming soon</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {(["newest", "top", "holders"] as const).map((item) => (
+                  <button
+                    key={item}
+                    className={`min-h-11 px-2 ${sort === item ? "font-semibold text-fg" : "text-muted"}`}
+                    onClick={() => setSort(item)}
+                  >
+                    {item === "newest" ? "Newest" : item === "top" ? "Top" : "Holders-only"}
+                  </button>
+                ))}
+                <label className="ml-auto inline-flex min-h-11 items-center gap-2 text-muted">
+                  <input
+                    type="checkbox"
+                    checked={holdersOnly}
+                    onChange={(event) => setHoldersOnly(event.target.checked)}
+                  />
+                  Holders
+                </label>
               </div>
-              <p className="mt-1 break-words">{comment.body}</p>
-              {(demoMode ? shown : liveList).filter((reply) => reply.parentId === comment.id).map((reply) => (
-                <p key={reply.id} className="mt-2 border-l border-line pl-3 break-words text-muted">{reply.body}</p>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  postComment.mutate();
+                }}
+              >
+                {replyTo ? (
+                  <p className="mb-1 text-xs text-muted">
+                    Replying{" "}
+                    <button type="button" className="underline" onClick={() => setReplyTo(null)}>
+                      cancel
+                    </button>
+                  </p>
+                ) : null}
+                <textarea
+                  value={body}
+                  maxLength={COMMENT_MAX}
+                  onChange={(event) => setBody(event.target.value)}
+                  placeholder={
+                    you ? "Comment with your wallet" : "Sign in with your wallet to comment"
+                  }
+                  className="h-20 w-full rounded-xl border border-line bg-surface p-3 text-sm"
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    className="min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink"
+                    disabled={postComment.isPending}
+                  >
+                    {you ? "Post" : "Sign and post"}
+                  </button>
+                  {you ? (
+                    <button
+                      type="button"
+                      className="min-h-11 px-2 text-xs text-muted"
+                      onClick={() => {
+                        void signOutSocial().then(refresh);
+                      }}
+                    >
+                      Sign out {shortAddress(you)}
+                    </button>
+                  ) : null}
+                  <span className="ml-auto text-xs text-faint tabular-nums">
+                    {body.length}/{COMMENT_MAX}
+                  </span>
+                </div>
+              </form>
+              {roots.map((comment) => (
+                <CommentCard
+                  key={comment.id}
+                  comment={comment}
+                  replies={repliesOf(comment.id)}
+                  badge={badgeOf(comment.author)}
+                  badgeFor={badgeOf}
+                  reporting={reporting}
+                  onReply={() => {
+                    setReplyTo(comment.id);
+                    setTab("comments");
+                  }}
+                  onLike={async () => {
+                    if (!(await ensureSession())) return;
+                    try {
+                      await socialSend("/api/social/comments/like", { id: comment.id });
+                      refresh();
+                    } catch (error) {
+                      toast.error(
+                        error instanceof SocialError ? error.message : "Couldn't like that.",
+                      );
+                    }
+                  }}
+                  onReport={async (reason) => {
+                    if (!(await ensureSession())) return;
+                    try {
+                      await socialSend("/api/social/comments/report", { id: comment.id, reason });
+                      setReporting(null);
+                      toast.success("Reported.");
+                    } catch (error) {
+                      toast.error(
+                        error instanceof SocialError ? error.message : "Couldn't report that.",
+                      );
+                    }
+                  }}
+                  setReporting={setReporting}
+                />
               ))}
-            </div>
-          ))}
+              {!roots.length ? <p className="text-sm text-muted">No comments yet.</p> : null}
+            </>
+          )}
         </div>
       ) : null}
-      {tab === "holders" ? (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs text-faint"><tr><th>Trader</th><th>Side</th><th className="text-right">USD</th></tr></thead>
-            <tbody>
-              {(holders.data ?? []).map((row) => (
-                <tr key={`${row.address}-${row.outcome}`} className="border-t border-line">
-                  <td className="py-2">{handleOf(row.address)}</td>
-                  <td>{row.outcome === 0 ? "YES" : "NO"}</td>
-                  <td className="text-right tabular-nums">${Math.round(row.usd)}</td>
-                </tr>
+
+      {tab === "calls" ? (
+        <div className="mt-3 space-y-3">
+          {dark ? (
+            <p className="text-sm text-muted">Comments coming soon</p>
+          ) : (
+            <>
+              <form
+                className="rounded-xl border border-line bg-surface p-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  postCall.mutate();
+                }}
+              >
+                <div className="flex gap-2">
+                  {[0, 1].map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      className={`min-h-11 flex-1 rounded-lg text-sm font-semibold ${outcome === item ? (item === 0 ? "bg-yes text-yes-fg" : "bg-no text-no-fg") : "border border-line"}`}
+                      onClick={() => setOutcome(item)}
+                    >
+                      {sideWord(market, item)}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  value={thesis}
+                  maxLength={THESIS_MAX}
+                  onChange={(event) => setThesis(event.target.value)}
+                  placeholder="Thesis"
+                  className="mt-2 h-20 w-full rounded-xl border border-line bg-bg p-3 text-sm"
+                />
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    className="min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink"
+                    disabled={postCall.isPending}
+                  >
+                    Post a call
+                  </button>
+                  <span className="ml-auto text-xs text-faint tabular-nums">
+                    {thesis.length}/{THESIS_MAX}
+                  </span>
+                </div>
+                <p className="mt-2 text-[10px] text-faint">
+                  The price and block are snapshotted when you post. Not financial advice.
+                </p>
+              </form>
+              {(calls.data?.calls ?? []).map((item) => (
+                <Callout key={item.id} call={item} badge={badgeOf(item.author)} />
               ))}
-            </tbody>
-          </table>
-          {!holders.data?.length ? <p className="text-sm text-muted">No holders yet.</p> : null}
+              {!calls.data?.calls.length ? (
+                <p className="text-sm text-muted">No calls on this market yet.</p>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {tab === "holders" ? (
+        <HolderTable
+          rows={chain.data?.holders ?? []}
+          empty={chain.data?.chain === false ? "Couldn't read the chain." : "No holders yet."}
+        />
+      ) : null}
+      {tab === "positions" ? (
+        <div className="mt-3 space-y-3">
+          {yourPosition ? (
+            <p className="rounded-xl border border-line bg-surface p-3 text-sm">
+              Your position{" "}
+              <span className="font-semibold">
+                {yourPosition.label} {yourPosition.sharesLabel} sh
+              </span>{" "}
+              <span
+                className={
+                  yourPosition.pnl >= 0 ? "font-semibold text-up" : "font-semibold text-down"
+                }
+              >
+                {yourPosition.pnlLabel}
+              </span>
+            </p>
+          ) : null}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-xs text-faint">
+                <tr>
+                  <th>Trader</th>
+                  <th>Side</th>
+                  <th className="text-right">Avg</th>
+                  <th className="text-right">PnL</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(chain.data?.positions ?? []).map((row) => (
+                  <tr key={row.address} className="border-t border-line">
+                    <td className="py-2">
+                      <Explorer address={row.address} href={row.explorer} />
+                    </td>
+                    <td>
+                      {row.label} {row.sharesLabel} sh
+                    </td>
+                    <td className="text-right tabular-nums">{row.avgLabel}</td>
+                    <td
+                      className={`text-right tabular-nums ${row.pnl >= 0 ? "text-up" : "text-down"}`}
+                    >
+                      {row.pnlLabel}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!chain.data?.positions.length ? (
+              <p className="text-sm text-muted">
+                {chain.data?.chain === false ? "Couldn't read the chain." : "No open positions."}
+              </p>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {tab === "activity" ? (
         <ul className="mt-3 space-y-2 text-sm">
-          {(activity.data ?? []).map((trade) => (
-            <li key={trade.id} className="flex justify-between gap-2 border-b border-line py-2">
-              <span>{handleOf(trade.address)} {trade.side}</span>
-              <span className="tabular-nums">${trade.usd}</span>
+          {(chain.data?.activity ?? []).map((trade) => (
+            <li
+              key={trade.id}
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2"
+            >
+              <span>
+                <Explorer address={trade.address} href={trade.explorer} /> {trade.side}{" "}
+                {trade.label}
+              </span>
+              <span className="tabular-nums text-muted">
+                {trade.amountLabel} · {trade.priceLabel}
+              </span>
             </li>
           ))}
-          {!activity.data?.length ? <li className="text-muted">No trades yet.</li> : null}
+          {!chain.data?.activity.length ? (
+            <li className="text-muted">
+              {chain.data?.chain === false ? "Couldn't read the chain." : "No trades yet."}
+            </li>
+          ) : null}
         </ul>
       ) : null}
-      {compose ? <Composer market={market} outcome={held?.outcome ?? 0} onClose={() => setCompose(false)} /> : null}
     </section>
   );
 }
 
-function Composer({ market, outcome, onClose }: { market: Market; outcome: number; onClose: () => void }) {
-  const refresh = useSocialRefresh();
-  const [thesis, setThesis] = useState("");
-  const price = (market.outcomes[outcome]?.price ?? 50) / 100;
+function Explorer({ address, href }: { address: string; href: string }) {
   return (
-    <div className="fixed inset-0 z-50 grid place-items-end bg-bg/70 p-4 sm:place-items-center" onClick={onClose}>
-      <form
-        className="w-full max-w-md rounded-2xl border border-line bg-surface p-5"
-        onClick={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const result = socialSource().postCall({
-            marketId: market.id,
-            outcome,
-            side: sideOf(market, outcome),
-            entryPrice: price,
-            thesis,
-            sizeUsd: 25,
-          });
-          if (result.error === "RATE_LIMITED" && result.retryAt) {
-            const ms = result.retryAt - Date.now();
-            const h = Math.floor(ms / 3600000);
-            const m = Math.floor((ms % 3600000) / 60000);
-            toast.error(`Next call in ${h}h ${m}m`);
-            return;
-          }
-          if (result.error) {
-            toast.error(result.error === "TOO_LONG" ? "Thesis is too long." : result.error);
-            return;
-          }
-          refresh();
-          onClose();
-        }}
+    <a href={href} target="_blank" rel="noreferrer" className="font-semibold hover:text-primary">
+      {shortAddress(address)}
+    </a>
+  );
+}
+
+function Badge({ badge }: { badge?: TraderBadge }) {
+  if (!badge) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1 text-[11px]">
+      {badge.positionLabel ? (
+        <span className="rounded-md bg-surface-2 px-1.5 py-0.5 font-semibold tabular-nums">
+          {badge.positionLabel}
+        </span>
+      ) : (
+        <span className="text-faint">No position</span>
+      )}
+      {badge.pnlLabel ? (
+        <span
+          className={`font-semibold tabular-nums ${(badge.pnl ?? 0) >= 0 ? "text-up" : "text-down"}`}
+        >
+          {badge.pnlLabel}
+        </span>
+      ) : null}
+      {badge.allTimeLabel ? (
+        <span className="rounded-full border border-line px-1.5 py-0.5 tabular-nums text-faint">
+          {badge.allTimeLabel}
+          {badge.winRateLabel ? ` · ${badge.winRateLabel}` : ""}
+        </span>
+      ) : null}
+      <a
+        href={badge.explorer}
+        target="_blank"
+        rel="noreferrer"
+        className="text-glow hover:underline"
       >
-        <h2 className="text-lg font-semibold">Post a call</h2>
-        <p className="mt-2 text-sm text-muted">Entry {(price * 100).toFixed(0)}¢ · {sideOf(market, outcome).toUpperCase()}</p>
-        <textarea value={thesis} maxLength={THESIS_MAX} onChange={(event) => setThesis(event.target.value)} className="mt-3 h-28 w-full rounded-xl border border-line bg-bg p-3 text-sm" />
-        <p className="mt-1 text-right text-xs text-faint tabular-nums">{thesis.length}/{THESIS_MAX}</p>
-        <p className="text-[10px] text-faint">Not financial advice.</p>
-        <div className="mt-3 flex gap-2">
-          <button className="h-10 flex-1 rounded-lg bg-primary text-sm font-semibold text-primary-ink">Post</button>
-          <button type="button" className="h-10 rounded-lg border border-line px-4 text-sm" onClick={onClose}>Cancel</button>
+        verify
+      </a>
+    </span>
+  );
+}
+
+function CommentCard({
+  comment,
+  replies,
+  badge,
+  badgeFor,
+  onReply,
+  onLike,
+  onReport,
+  reporting,
+  setReporting,
+}: {
+  comment: LiveComment;
+  replies: LiveComment[];
+  badge?: TraderBadge;
+  badgeFor: (author: string) => TraderBadge | undefined;
+  onReply: () => void;
+  onLike: () => void;
+  onReport: (reason: string) => void;
+  reporting: string | null;
+  setReporting: (id: string | null) => void;
+}) {
+  return (
+    <article className="rounded-xl border border-line p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-faint">
+        <Explorer
+          address={comment.author}
+          href={badge?.explorer ?? `https://elysium.kinetiq.xyz/explorer/address/${comment.author}`}
+        />
+        <Badge badge={badge} />
+        {comment.holder && !badge?.positionLabel ? (
+          <span className="rounded-md bg-surface-2 px-1.5 py-0.5 font-semibold text-fg">
+            {comment.holderSide} {comment.holderShares} sh
+          </span>
+        ) : null}
+        <span className="ml-auto">{relativeTime(comment.createdAt)}</span>
+      </div>
+      <p className="mt-2 break-words">{comment.body}</p>
+      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+        <button className="min-h-11 px-1" onClick={onLike}>
+          {comment.liked ? "Liked" : "Like"} {comment.likes}
+        </button>
+        <button className="min-h-11 px-1 text-muted" onClick={onReply}>
+          Reply
+        </button>
+        <button
+          className="min-h-11 px-1 text-muted"
+          onClick={() => setReporting(reporting === comment.id ? null : comment.id)}
+        >
+          Report
+        </button>
+      </div>
+      {reporting === comment.id ? (
+        <div className="mt-1 flex flex-wrap gap-2 text-xs">
+          {["spam", "scam", "harassment"].map((reason) => (
+            <button
+              key={reason}
+              className="min-h-11 rounded-lg border border-line px-2"
+              onClick={() => onReport(reason)}
+            >
+              {reason}
+            </button>
+          ))}
         </div>
-      </form>
+      ) : null}
+      {replies.map((reply) => (
+        <div key={reply.id} className="mt-3 border-l border-line pl-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-faint">
+            <Explorer
+              address={reply.author}
+              href={
+                badgeFor(reply.author)?.explorer ??
+                `https://elysium.kinetiq.xyz/explorer/address/${reply.author}`
+              }
+            />
+            <Badge badge={badgeFor(reply.author)} />
+            <span>{relativeTime(reply.createdAt)}</span>
+          </div>
+          <p className="mt-1 break-words text-muted">{reply.body}</p>
+        </div>
+      ))}
+    </article>
+  );
+}
+
+function Callout({ call, badge }: { call: LiveCall; badge?: TraderBadge }) {
+  const cents =
+    call.entryPrice < 0.1
+      ? (call.entryPrice * 100).toFixed(1)
+      : String(Math.round(call.entryPrice * 100));
+  return (
+    <article className="rounded-xl border border-line bg-surface p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Explorer address={call.author} href={call.explorer} />
+        <Badge badge={badge} />
+      </div>
+      <p className="mt-2 text-sm break-words">{call.thesis}</p>
+      <p className="mt-2 text-xs text-faint tabular-nums">
+        Called {call.side.toUpperCase()} at {cents}¢{call.odds ? ` · ${call.odds.toFixed(2)}x` : ""}
+        {call.blockNumber ? ` · block ${Number(call.blockNumber).toLocaleString("en-US")}` : ""}
+        {call.verified ? "" : " · unverified"}
+      </p>
+      {call.changeLabel ? (
+        <p
+          className={`mt-1 text-sm font-semibold tabular-nums ${(call.changePct ?? 0) >= 0 ? "text-up" : "text-down"}`}
+        >
+          {call.changeLabel}
+        </p>
+      ) : (
+        <p className="mt-1 text-xs text-muted">Waiting on a price.</p>
+      )}
+      <p className="mt-2 text-[10px] text-faint">Not financial advice.</p>
+    </article>
+  );
+}
+
+function HolderTable({ rows, empty }: { rows: ChainView["holders"]; empty: string }) {
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="text-xs text-faint">
+          <tr>
+            <th>Trader</th>
+            <th>Side</th>
+            <th className="text-right">PnL</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={`${row.address}-${row.label}`} className="border-t border-line">
+              <td className="py-2">
+                <Explorer address={row.address} href={row.explorer} />
+              </td>
+              <td>
+                {row.label} {row.sharesLabel} sh
+              </td>
+              <td className={`text-right tabular-nums ${row.pnl >= 0 ? "text-up" : "text-down"}`}>
+                {row.pnlLabel}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!rows.length ? <p className="text-sm text-muted">{empty}</p> : null}
     </div>
   );
 }

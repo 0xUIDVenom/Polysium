@@ -1,0 +1,233 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { NONCE_MS, buildSignInMessage, parseSignInMessage, sessionCookie } from "./auth.ts";
+import type { ChainSource } from "./chain.ts";
+import { createSocialApp } from "./http.ts";
+import { createMemoryRepo } from "./repo.ts";
+
+const CSRF = { "content-type": "application/json", "x-polysium-csrf": "1" };
+
+const chain: ChainSource = {
+  async snapshot() {
+    return { blockNumber: 10n, prices: [0.42, 0.58], names: ["Yes", "No"], status: "open" };
+  },
+  async book() {
+    return { blockNumber: 10n, trades: [], redeems: [], markets: [] };
+  },
+};
+
+function call(
+  path: string,
+  init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {},
+) {
+  const headers = new Headers(init.headers);
+  if (init.cookie) headers.set("cookie", init.cookie);
+  return new Request(`http://localhost${path}`, {
+    method: init.method ?? "GET",
+    headers,
+    body: init.body == null ? undefined : JSON.stringify(init.body),
+  });
+}
+
+describe("wallet session", () => {
+  it("builds an EIP-191 sign-in message with a single-use nonce", () => {
+    const message = buildSignInMessage({
+      domain: "polysium.xyz",
+      address: "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd",
+      uri: "https://polysium.xyz",
+      nonce: "a".repeat(32),
+      issuedAt: "2026-12-09T00:00:00.000Z",
+    });
+    const parsed = parseSignInMessage(message);
+    assert.equal(parsed?.chainId, 99901);
+    assert.equal(parsed?.nonce, "a".repeat(32));
+    assert.equal(parsed?.domain, "polysium.xyz");
+  });
+
+  it("sets an httpOnly session cookie and rejects a replayed nonce", async () => {
+    let clock = 1_700_000_000_000;
+    const app = createSocialApp({ now: () => clock, repo: createMemoryRepo(), chain });
+    const account = privateKeyToAccount(generatePrivateKey());
+    const issuedRes = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: CSRF,
+        body: { address: account.address },
+      }),
+    );
+    assert.equal(issuedRes.status, 200);
+    const issued = (await issuedRes.json()) as { message: string };
+    const signature = await account.signMessage({ message: issued.message });
+    const verified = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: CSRF,
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.equal(verified.status, 200);
+    const setCookie = verified.headers.get("set-cookie") ?? "";
+    assert.match(setCookie, /polysium_session=/);
+    assert.match(setCookie, /HttpOnly/);
+    assert.match(setCookie, /SameSite=Lax/);
+    const token = setCookie.match(/polysium_session=([^;]+)/)?.[1];
+    const session = await app.handle(
+      call("/api/social/auth/session", { cookie: `polysium_session=${token}` }),
+    );
+    const sessionBody = (await session.json()) as { address: string };
+    assert.equal(sessionBody.address, account.address.toLowerCase());
+
+    const replay = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: CSRF,
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.equal(replay.status, 401);
+
+    const wrong = privateKeyToAccount(generatePrivateKey());
+    const wrongSig = await wrong.signMessage({ message: issued.message });
+    const fresh = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: CSRF,
+        body: { address: account.address },
+      }),
+    );
+    const freshBody = (await fresh.json()) as { message: string };
+    const mismatched = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: CSRF,
+        body: { message: freshBody.message, signature: wrongSig },
+      }),
+    );
+    assert.equal(mismatched.status, 401);
+
+    clock += NONCE_MS + 1;
+    const staleIssued = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: CSRF,
+        body: { address: account.address },
+      }),
+    );
+    const staleBody = (await staleIssued.json()) as { message: string };
+    clock += NONCE_MS + 5;
+    const staleSig = await account.signMessage({ message: staleBody.message });
+    const expired = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: CSRF,
+        body: { message: staleBody.message, signature: staleSig },
+      }),
+    );
+    assert.equal(expired.status, 401);
+  });
+
+  it("rejects mutations without the CSRF header", async () => {
+    const app = createSocialApp({ repo: createMemoryRepo(), chain });
+    const account = privateKeyToAccount(generatePrivateKey());
+    const denied = await app.handle(
+      call("/api/social/auth/nonce", { method: "POST", body: { address: account.address } }),
+    );
+    assert.equal(denied.status, 403);
+  });
+
+  it("hides a comment only for a signature from the owner", async () => {
+    const owner = privateKeyToAccount(generatePrivateKey());
+    const author = privateKeyToAccount(generatePrivateKey());
+    const repo = createMemoryRepo();
+    const app = createSocialApp({ owner: owner.address, repo, chain });
+
+    async function signIn(account: ReturnType<typeof privateKeyToAccount>) {
+      const issuedRes = await app.handle(
+        call("/api/social/auth/nonce", {
+          method: "POST",
+          headers: CSRF,
+          body: { address: account.address },
+        }),
+      );
+      const issued = (await issuedRes.json()) as { message: string };
+      const signature = await account.signMessage({ message: issued.message });
+      const verified = await app.handle(
+        call("/api/social/auth/verify", {
+          method: "POST",
+          headers: CSRF,
+          body: { message: issued.message, signature },
+        }),
+      );
+      const token = verified.headers.get("set-cookie")?.match(/polysium_session=([^;]+)/)?.[1];
+      return `polysium_session=${token}`;
+    }
+
+    const cookie = await signIn(author);
+    const posted = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: { marketKey: "hype-ge-60-dec22", body: "Still in" },
+      }),
+    );
+    const postedBody = (await posted.json()) as { comment: { id: string } };
+    assert.equal(posted.status, 201);
+
+    const stranger = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: CSRF,
+        body: {
+          address: author.address,
+          purpose: "hide",
+          kind: "comment",
+          id: postedBody.comment.id,
+        },
+      }),
+    );
+    assert.equal(stranger.status, 403);
+
+    const hideNonce = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: CSRF,
+        body: {
+          address: owner.address,
+          purpose: "hide",
+          kind: "comment",
+          id: postedBody.comment.id,
+        },
+      }),
+    );
+    const hideBody = (await hideNonce.json()) as { message: string };
+    const signature = await owner.signMessage({ message: hideBody.message });
+    const hidden = await app.handle(
+      call("/api/social/admin/hide", {
+        method: "POST",
+        headers: CSRF,
+        body: { message: hideBody.message, signature },
+      }),
+    );
+    assert.equal(hidden.status, 200);
+    const listed = await app.handle(call("/api/social/comments?marketKey=hype-ge-60-dec22"));
+    const listBody = (await listed.json()) as { comments: unknown[] };
+    assert.equal(listBody.comments.length, 0);
+
+    const again = await app.handle(
+      call("/api/social/admin/hide", {
+        method: "POST",
+        headers: CSRF,
+        body: { message: hideBody.message, signature },
+      }),
+    );
+    assert.equal(again.status, 401);
+  });
+
+  it("keeps the session cookie httpOnly even when the flag helper is called directly", () => {
+    assert.match(sessionCookie("abc", 10, false), /HttpOnly/);
+    assert.doesNotMatch(sessionCookie("abc", 10, false), /Secure/);
+    assert.match(sessionCookie("abc", 10, true), /Secure/);
+  });
+});

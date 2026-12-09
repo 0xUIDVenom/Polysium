@@ -1,0 +1,323 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import type { ChainSource } from "./chain.ts";
+import { createSocialApp, resolveSocialMode } from "./http.ts";
+import { createMemoryRepo } from "./repo.ts";
+import type { TradeEvent } from "./pnl.ts";
+
+const CSRF = { "content-type": "application/json", "x-polysium-csrf": "1" };
+const WAD = 10n ** 18n;
+const USDC = 1_000_000n;
+
+function call(
+  path: string,
+  init: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {},
+) {
+  const headers = new Headers(init.headers);
+  if (init.cookie) headers.set("cookie", init.cookie);
+  return new Request(`http://127.0.0.1:8080${path}`, {
+    method: init.method ?? "GET",
+    headers,
+    body: init.body == null ? undefined : JSON.stringify(init.body),
+  });
+}
+
+function chainFor(holder: string): ChainSource {
+  const trade: TradeEvent = {
+    marketId: "0",
+    trader: holder.toLowerCase(),
+    outcome: 0,
+    isBuy: true,
+    collateral: 5n * USDC,
+    shares: 12_400_000n,
+    priceWad: (4n * WAD) / 10n,
+    block: 3,
+    logIndex: 1,
+  };
+  return {
+    async snapshot(onchainId) {
+      if (onchainId === 1)
+        return { blockNumber: 21n, prices: [0.7, 0.3], names: ["Yes", "No"], status: "open" };
+      return { blockNumber: 20n, prices: [0.4, 0.6], names: ["Yes", "No"], status: "open" };
+    },
+    async book() {
+      return {
+        blockNumber: 30n,
+        trades: [trade],
+        redeems: [],
+        markets: [
+          { marketId: "0", names: ["Yes", "No"], pricesWad: [WAD / 2n, WAD / 2n], status: "open" },
+          {
+            marketId: "1",
+            names: ["Yes", "No"],
+            pricesWad: [WAD / 5n, (4n * WAD) / 5n],
+            status: "open",
+          },
+        ],
+      };
+    },
+  };
+}
+
+async function signIn(
+  app: ReturnType<typeof createSocialApp>,
+  address: `0x${string}`,
+  account: ReturnType<typeof privateKeyToAccount>,
+) {
+  const issuedRes = await app.handle(
+    call("/api/social/auth/nonce", { method: "POST", headers: CSRF, body: { address } }),
+  );
+  const issued = (await issuedRes.json()) as { message: string };
+  const signature = await account.signMessage({ message: issued.message });
+  const verified = await app.handle(
+    call("/api/social/auth/verify", {
+      method: "POST",
+      headers: CSRF,
+      body: { message: issued.message, signature },
+    }),
+  );
+  const token = verified.headers.get("set-cookie")?.match(/polysium_session=([^;]+)/)?.[1];
+  return `polysium_session=${token}`;
+}
+
+describe("social API", () => {
+  it("chooses postgres, memory, or a dark production UI from env", () => {
+    assert.equal(resolveSocialMode({} as NodeJS.ProcessEnv), "memory");
+    assert.equal(resolveSocialMode({ VERCEL_ENV: "preview" } as NodeJS.ProcessEnv), "memory");
+    assert.equal(resolveSocialMode({ VERCEL_ENV: "production" } as NodeJS.ProcessEnv), "disabled");
+    assert.equal(
+      resolveSocialMode({ DATABASE_URL: "postgres://db" } as NodeJS.ProcessEnv),
+      "postgres",
+    );
+    assert.equal(
+      resolveSocialMode({ POSTGRES_URL: "postgres://db" } as NodeJS.ProcessEnv),
+      "postgres",
+    );
+  });
+
+  it("stores threaded comments, strips html and links, and rate limits", async () => {
+    const author = privateKeyToAccount(generatePrivateKey());
+    const app = createSocialApp({ repo: createMemoryRepo(), chain: chainFor(author.address) });
+    const cookie = await signIn(app, author.address, author);
+    const denied = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        body: { marketKey: "m1", body: "hi" },
+      }),
+    );
+    assert.equal(denied.status, 401);
+
+    const posted = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: {
+          marketKey: "m1",
+          onchainId: 0,
+          body: "<b>hello</b> <script>alert(1)</script> see https://evil.example/phish",
+        },
+      }),
+    );
+    assert.equal(posted.status, 201);
+    const created = (await posted.json()) as {
+      comment: { id: string; body: string; holder: boolean; holderShares: string };
+    };
+    assert.equal(created.comment.body, "hello see [link removed]");
+    assert.equal(created.comment.holder, true);
+    assert.equal(created.comment.holderShares, "12.4");
+
+    const rude = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: { marketKey: "m1", body: "this is shit" },
+      }),
+    );
+    assert.equal(rude.status, 400);
+    const huge = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: { marketKey: "m1", body: "a".repeat(501) },
+      }),
+    );
+    assert.equal(huge.status, 400);
+    const limited = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: { marketKey: "m1", body: "second" },
+      }),
+    );
+    assert.equal(limited.status, 429);
+
+    const reply = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie,
+        body: { marketKey: "m1", parentId: created.comment.id, body: "replying" },
+      }),
+    );
+    assert.equal(reply.status, 429);
+  });
+
+  it("likes, filters holders, reports, and threads a reply after the rate window", async () => {
+    let clock = 1_800_000_000_000;
+    const holder = privateKeyToAccount(generatePrivateKey());
+    const other = privateKeyToAccount(generatePrivateKey());
+    const app = createSocialApp({
+      now: () => clock,
+      repo: createMemoryRepo(),
+      chain: chainFor(holder.address),
+    });
+    const holderCookie = await signIn(app, holder.address, holder);
+    const otherCookie = await signIn(app, other.address, other);
+    const first = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie: holderCookie,
+        body: { marketKey: "m1", onchainId: 0, body: "I am in" },
+      }),
+    );
+    const firstBody = (await first.json()) as { comment: { id: string } };
+    clock += 20_000;
+    const second = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie: otherCookie,
+        body: { marketKey: "m1", body: "just watching" },
+      }),
+    );
+    assert.equal(second.status, 201);
+    clock += 20_000;
+    const reply = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        cookie: holderCookie,
+        body: { marketKey: "m1", parentId: firstBody.comment.id, onchainId: 0, body: "still in" },
+      }),
+    );
+    const replyBody = (await reply.json()) as { comment: { parentId: string } };
+    assert.equal(replyBody.comment.parentId, firstBody.comment.id);
+
+    const liked = await app.handle(
+      call("/api/social/comments/like", {
+        method: "POST",
+        headers: CSRF,
+        cookie: otherCookie,
+        body: { id: firstBody.comment.id },
+      }),
+    );
+    assert.equal(((await liked.json()) as { likes: number; liked: boolean }).likes, 1);
+    const unliked = await app.handle(
+      call("/api/social/comments/like", {
+        method: "POST",
+        headers: CSRF,
+        cookie: otherCookie,
+        body: { id: firstBody.comment.id },
+      }),
+    );
+    assert.equal(((await unliked.json()) as { liked: boolean }).liked, false);
+
+    const holders = await app.handle(call("/api/social/comments?marketKey=m1&holders=1"));
+    const holderRows = (await holders.json()) as { comments: Array<{ holder: boolean }> };
+    assert.ok(holderRows.comments.length >= 1);
+    assert.ok(holderRows.comments.every((comment) => comment.holder));
+
+    const report = await app.handle(
+      call("/api/social/comments/report", {
+        method: "POST",
+        headers: CSRF,
+        cookie: otherCookie,
+        body: { id: firstBody.comment.id, reason: "spam" },
+      }),
+    );
+    assert.equal(report.status, 200);
+    const duplicate = await app.handle(
+      call("/api/social/comments/report", {
+        method: "POST",
+        headers: CSRF,
+        cookie: otherCookie,
+        body: { id: firstBody.comment.id, reason: "spam" },
+      }),
+    );
+    assert.equal(duplicate.status, 409);
+  });
+
+  it("snapshots a call and ranks callers by accuracy", async () => {
+    let clock = 1_900_000_000_000;
+    const good = privateKeyToAccount(generatePrivateKey());
+    const bad = privateKeyToAccount(generatePrivateKey());
+    const app = createSocialApp({
+      now: () => clock,
+      repo: createMemoryRepo(),
+      chain: chainFor(good.address),
+    });
+    const goodCookie = await signIn(app, good.address, good);
+    const badCookie = await signIn(app, bad.address, bad);
+    const posted = await app.handle(
+      call("/api/social/calls", {
+        method: "POST",
+        headers: CSRF,
+        cookie: goodCookie,
+        body: { marketKey: "m1", onchainId: 0, outcome: 0, side: "yes", thesis: "Yes is cheap" },
+      }),
+    );
+    assert.equal(posted.status, 201);
+    const created = (await posted.json()) as {
+      call: { entryPrice: number; blockNumber: string; verified: boolean };
+    };
+    assert.equal(created.call.entryPrice, 0.4);
+    assert.equal(created.call.blockNumber, "20");
+    assert.equal(created.call.verified, true);
+    clock += 61_000;
+    await app.handle(
+      call("/api/social/calls", {
+        method: "POST",
+        headers: CSRF,
+        cookie: badCookie,
+        body: { marketKey: "m2", onchainId: 1, outcome: 0, side: "yes", thesis: "Too early" },
+      }),
+    );
+    const listed = await app.handle(call("/api/social/calls?marketKey=m1"));
+    const list = (await listed.json()) as { calls: Array<{ changeLabel: string }> };
+    assert.equal(list.calls[0]?.changeLabel, "+25.0% since call");
+    const board = await app.handle(call("/api/social/leaderboard"));
+    const rows = (await board.json()) as { callers: Array<{ address: string; accuracy: number }> };
+    assert.equal(rows.callers[0]?.address, good.address.toLowerCase());
+    assert.equal(rows.callers[0]?.accuracy, 1);
+    assert.equal(rows.callers[1]?.accuracy, 0);
+  });
+
+  it("does not throw when production has no database", async () => {
+    const app = createSocialApp({
+      mode: "disabled",
+      chain: chainFor("0x0000000000000000000000000000000000000001"),
+    });
+    const listed = await app.handle(call("/api/social/comments?marketKey=m1"));
+    assert.equal(listed.status, 200);
+    const body = (await listed.json()) as { notice: string; comments: unknown[] };
+    assert.equal(body.notice, "Comments coming soon");
+    assert.deepEqual(body.comments, []);
+    const posted = await app.handle(
+      call("/api/social/comments", {
+        method: "POST",
+        headers: CSRF,
+        body: { marketKey: "m1", body: "hi" },
+      }),
+    );
+    assert.equal(posted.status, 503);
+    const status = (await posted.json()) as { error: string };
+    assert.equal(status.error, "Comments coming soon");
+  });
+});

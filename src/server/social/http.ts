@@ -1,0 +1,775 @@
+import { getAddress, isAddress } from "viem";
+import {
+  CHAIN_ID,
+  NONCE_MS,
+  OWNER,
+  SESSION_COOKIE,
+  SESSION_MS,
+  buildAdminMessage,
+  buildSignInMessage,
+  explorerAddress,
+  hashToken,
+  newId,
+  newNonce,
+  newSessionToken,
+  parseAdminMessage,
+  parseSignInMessage,
+  readCookie,
+  sameAddress,
+  sessionCookie,
+  signatureMatches,
+} from "./auth.ts";
+import { createRpcChain, type ChainSource } from "./chain.ts";
+import {
+  buildBooks,
+  formatShares,
+  formatSignedUsd,
+  primaryPosition,
+  rawToNumber,
+  type TraderBook,
+} from "./pnl.ts";
+import { getPostgresRepo } from "./postgres.ts";
+import { getMemoryRepo } from "./repo.ts";
+import { cleanKey, sanitizeText } from "./text.ts";
+import type { CallRow, CommentRow, Side, SocialRepo } from "./types.ts";
+
+export type SocialMode = "postgres" | "memory" | "disabled";
+
+export const COMMENT_MAX = 500;
+export const THESIS_MAX = 280;
+
+export function databaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return (env.POSTGRES_URL || env.DATABASE_URL || "").trim();
+}
+
+/** Postgres when a URL is set. Memory in dev and preview. Production without a URL stays dark. */
+export function resolveSocialMode(env: NodeJS.ProcessEnv = process.env): SocialMode {
+  if (databaseUrl(env)) return "postgres";
+  if (env.VERCEL_ENV === "production") return "disabled";
+  return "memory";
+}
+
+type Deps = {
+  mode?: SocialMode;
+  repo?: SocialRepo;
+  now?: () => number;
+  owner?: string;
+  chain?: ChainSource;
+  env?: NodeJS.ProcessEnv;
+};
+
+function json(status: number, body: unknown, extra?: HeadersInit): Response {
+  const headers = new Headers(extra);
+  headers.set("content-type", "application/json; charset=utf-8");
+  headers.set("cache-control", "no-store");
+  headers.set("x-content-type-options", "nosniff");
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function socialPath(request: Request): string {
+  const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
+  const marker = "/api/social";
+  const at = path.indexOf(marker);
+  if (at === -1) return path;
+  return path.slice(at + marker.length) || "/";
+}
+
+function originOf(request: Request): { host: string; proto: string; origin: string } {
+  const host = (
+    request.headers.get("x-forwarded-host") ??
+    request.headers.get("host") ??
+    "localhost"
+  )
+    .split(",")[0]
+    .trim();
+  const forwarded = request.headers.get("x-forwarded-proto");
+  const proto = (forwarded ?? new URL(request.url).protocol.replace(":", "")).split(",")[0].trim();
+  return { host, proto, origin: `${proto}://${host}` };
+}
+
+function csrfOk(request: Request): boolean {
+  if (request.headers.get("x-polysium-csrf") !== "1") return false;
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === originOf(request).host;
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(request: Request): Promise<Record<string, unknown> | Response> {
+  const text = await request.text();
+  if (text.length > 8_000) return json(413, { error: "Payload too large." });
+  if (!text.trim()) return {};
+  try {
+    const value = JSON.parse(text) as unknown;
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return json(400, { error: "Expected a JSON object." });
+    return value as Record<string, unknown>;
+  } catch {
+    return json(400, { error: "Expected JSON." });
+  }
+}
+
+function addressOf(value: unknown): string | null {
+  if (typeof value !== "string" || !isAddress(value)) return null;
+  return getAddress(value).toLowerCase();
+}
+
+function onchainOf(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 1_000_000) return null;
+  return n;
+}
+
+function sideOf(value: unknown): Side | null {
+  if (value === "yes" || value === "no" || value === "up" || value === "down") return value;
+  return null;
+}
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+export function createSocialApp(deps: Deps = {}) {
+  const env = deps.env ?? process.env;
+  const mode = deps.mode ?? resolveSocialMode(env);
+  const now = deps.now ?? Date.now;
+  const owner = deps.owner ?? OWNER;
+  let rpc: ChainSource | null = deps.chain ?? null;
+  const chain = () => {
+    rpc ??= createRpcChain();
+    return rpc;
+  };
+
+  const store = async (): Promise<SocialRepo | null> => {
+    if (mode === "disabled") return null;
+    if (deps.repo) return deps.repo;
+    if (mode === "memory") return getMemoryRepo();
+    return getPostgresRepo(databaseUrl(env));
+  };
+
+  async function sessionAddress(request: Request): Promise<string | null> {
+    const repo = await store();
+    if (!repo) return null;
+    const token = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
+    if (!token) return null;
+    const row = await repo.getSession(hashToken(token));
+    if (!row || row.expiresAt <= now()) return null;
+    return row.address.toLowerCase();
+  }
+
+  async function limited(
+    repo: SocialRepo,
+    action: string,
+    address: string,
+    rules: Array<[number, number]>,
+  ) {
+    for (const [windowMs, max] of rules) {
+      const count = await repo.countSince(action, address, now() - windowMs);
+      if (count >= max) return false;
+    }
+    return true;
+  }
+
+  function comingSoon() {
+    return json(503, { error: "Comments coming soon", mode: "disabled" });
+  }
+
+  async function holderSnapshot(onchainId: number | null, address: string) {
+    if (onchainId == null)
+      return {
+        holder: false,
+        holderSide: null as string | null,
+        holderShares: null as string | null,
+      };
+    try {
+      const book = await chain().book();
+      const books = buildBooks(book);
+      const market = books
+        .get(address.toLowerCase())
+        ?.markets.find((item) => item.marketId === String(onchainId));
+      const position = primaryPosition(market);
+      if (!position || position.shares <= 0n)
+        return { holder: false, holderSide: null, holderShares: null };
+      return {
+        holder: true,
+        holderSide: position.label,
+        holderShares: formatShares(position.shares),
+      };
+    } catch {
+      return { holder: false, holderSide: null, holderShares: null };
+    }
+  }
+
+  function publicComment(comment: CommentRow, liked: boolean) {
+    return {
+      id: comment.id,
+      marketKey: comment.marketKey,
+      author: comment.author,
+      parentId: comment.parentId,
+      body: comment.body,
+      createdAt: comment.createdAt,
+      likes: comment.likes,
+      liked,
+      holder: comment.holder,
+      holderSide: comment.holderSide,
+      holderShares: comment.holderShares,
+    };
+  }
+
+  function attachCall(call: CallRow, mark: number | null) {
+    const change =
+      mark != null && call.entryPrice > 0 ? (mark - call.entryPrice) / call.entryPrice : null;
+    const changePct = change == null ? null : Math.round(change * 1000) / 10;
+    const changeLabel =
+      changePct == null ? null : `${changePct > 0 ? "+" : ""}${changePct.toFixed(1)}% since call`;
+    return {
+      id: call.id,
+      marketKey: call.marketKey,
+      onchainId: call.onchainId,
+      author: call.author,
+      outcome: call.outcome,
+      side: call.side,
+      entryPrice: call.entryPrice,
+      odds: call.odds,
+      blockNumber: call.blockNumber,
+      thesis: call.thesis,
+      createdAt: call.createdAt,
+      verified: call.verified,
+      likes: call.likes,
+      mark,
+      changePct,
+      changeLabel,
+      explorer: explorerAddress(call.author),
+    };
+  }
+
+  async function marksFor(calls: CallRow[]): Promise<Map<string, number[]>> {
+    const ids = [
+      ...new Set(calls.map((call) => call.onchainId).filter((id): id is number => id != null)),
+    ];
+    const marks = new Map<string, number[]>();
+    if (!ids.length) return marks;
+    try {
+      const book = await chain().book();
+      for (const market of book.markets) {
+        marks.set(
+          market.marketId,
+          market.pricesWad.map((price) => Number(formatPrice(price))),
+        );
+      }
+    } catch {
+      return marks;
+    }
+    return marks;
+  }
+
+  async function handle(request: Request): Promise<Response> {
+    try {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204 });
+      const path = socialPath(request);
+      const url = new URL(request.url);
+      if (request.method === "GET" && (path === "/" || path === "/status")) {
+        return json(200, {
+          mode,
+          chainId: CHAIN_ID,
+          notice: mode === "disabled" ? "Comments coming soon" : null,
+        });
+      }
+      if (request.method !== "GET" && request.method !== "POST" && request.method !== "DELETE") {
+        return json(405, { error: "Method not allowed." });
+      }
+      if (request.method !== "GET" && !csrfOk(request)) {
+        return json(403, { error: "Request was rejected." });
+      }
+
+      if (request.method === "POST" && path === "/auth/nonce") return issueNonce(request);
+      if (request.method === "POST" && path === "/auth/verify") return verify(request);
+      if (request.method === "POST" && path === "/auth/logout") return logout(request);
+      if (request.method === "GET" && path === "/auth/session") {
+        return json(200, { address: await sessionAddress(request), mode });
+      }
+      if (request.method === "GET" && path === "/comments") return listComments(request, url);
+      if (request.method === "POST" && path === "/comments") return postComment(request);
+      if (request.method === "POST" && path === "/comments/like") return like(request);
+      if (request.method === "POST" && path === "/comments/report") return report(request);
+      if (request.method === "GET" && path === "/calls") return listCalls(url);
+      if (request.method === "POST" && path === "/calls") return postCall(request);
+      if (request.method === "GET" && path === "/leaderboard") return leaderboard();
+      if (request.method === "GET" && path === "/chain") return chainView(url);
+      if (request.method === "POST" && path === "/admin/hide") return hide(request);
+      return json(404, { error: "Not found." });
+    } catch (error) {
+      console.error("[social]", error instanceof Error ? error.message : "error");
+      return json(500, { error: "Something went wrong." });
+    }
+  }
+
+  async function issueNonce(request: Request): Promise<Response> {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const address = addressOf(body.address);
+    if (!address) return json(400, { error: "Connect a wallet." });
+    const repo = await store();
+    if (!repo) return comingSoon();
+    if (!(await limited(repo, "nonce", address, [[10 * 60_000, 8]]))) {
+      return json(429, { error: "Slow down and try again." });
+    }
+    const nonce = newNonce();
+    const where = originOf(request);
+    const purpose = body.purpose === "hide" ? "hide" : "signin";
+    let message: string;
+    if (purpose === "hide") {
+      if (!sameAddress(address, owner)) return json(403, { error: "Not allowed." });
+      const kind = body.kind === "call" ? "call" : body.kind === "comment" ? "comment" : null;
+      const id = str(body.id);
+      if (!kind || !/^[a-z0-9_]+$/.test(id)) return json(400, { error: "Missing subject." });
+      message = buildAdminMessage({ kind, id, hide: body.hide !== false, nonce });
+    } else {
+      message = buildSignInMessage({
+        domain: where.host,
+        address: getAddress(address),
+        uri: where.origin,
+        nonce,
+        issuedAt: new Date(now()).toISOString(),
+      });
+    }
+    await repo.putNonce({ nonce, address, message, expiresAt: now() + NONCE_MS });
+    await repo.recordAction("nonce", address, now());
+    return json(200, { nonce, message });
+  }
+
+  async function verify(request: Request): Promise<Response> {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const message = str(body.message);
+    const signature = str(body.signature);
+    const parsed = parseSignInMessage(message);
+    if (!parsed || parsed.chainId !== CHAIN_ID)
+      return json(400, { error: "Sign the Polysium message." });
+    const repo = await store();
+    if (!repo) return comingSoon();
+    const nonce = await repo.takeNonce(parsed.nonce);
+    if (!nonce || nonce.message !== message || nonce.expiresAt <= now()) {
+      return json(401, { error: "That sign-in expired. Try again." });
+    }
+    if (!sameAddress(nonce.address, parsed.address))
+      return json(401, { error: "Signature did not match this wallet." });
+    const ok = await signatureMatches(parsed.address, message, signature);
+    if (!ok) return json(401, { error: "Signature did not match this wallet." });
+    const token = newSessionToken();
+    const address = parsed.address.toLowerCase();
+    await repo.putSession({ tokenHash: hashToken(token), address, expiresAt: now() + SESSION_MS });
+    const secure = originOf(request).proto === "https";
+    return json(
+      200,
+      { address },
+      { "set-cookie": sessionCookie(token, Math.floor(SESSION_MS / 1000), secure) },
+    );
+  }
+
+  async function logout(request: Request): Promise<Response> {
+    const repo = await store();
+    const token = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
+    if (repo && token) await repo.deleteSession(hashToken(token));
+    const secure = originOf(request).proto === "https";
+    return json(200, { ok: true }, { "set-cookie": sessionCookie("", 0, secure) });
+  }
+
+  async function listComments(request: Request, url: URL): Promise<Response> {
+    const marketKey = cleanKey(url.searchParams.get("marketKey") ?? "");
+    if (!marketKey) return json(400, { error: "Missing market." });
+    if (mode === "disabled") {
+      return json(200, { mode, notice: "Comments coming soon", comments: [] });
+    }
+    const repo = await store();
+    if (!repo) return json(200, { mode, notice: "Comments coming soon", comments: [] });
+    const rows = await repo.listComments(marketKey);
+    const author = await sessionAddress(request);
+    const liked = author
+      ? await repo.likedSubjects(
+          author,
+          rows.map((comment) => comment.id),
+        )
+      : new Set<string>();
+    const holdersOnly =
+      url.searchParams.get("holders") === "1" || url.searchParams.get("sort") === "holders";
+    const filtered = holdersOnly ? rows.filter((comment) => comment.holder) : rows;
+    const sort = url.searchParams.get("sort") ?? "newest";
+    const roots = filtered.filter((comment) => !comment.parentId);
+    roots.sort((a, b) => {
+      if (sort === "top" || sort === "holders")
+        return b.likes - a.likes || b.createdAt - a.createdAt;
+      return b.createdAt - a.createdAt;
+    });
+    const ordered = [...roots, ...filtered.filter((comment) => comment.parentId)];
+    return json(200, {
+      mode,
+      comments: ordered.map((comment) => publicComment(comment, liked.has(comment.id))),
+    });
+  }
+
+  async function postComment(request: Request): Promise<Response> {
+    const repo = await store();
+    if (!repo) return comingSoon();
+    const author = await sessionAddress(request);
+    if (!author) return json(401, { error: "Sign in with your wallet." });
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const marketKey = cleanKey(str(body.marketKey));
+    const clean = sanitizeText(str(body.body), COMMENT_MAX);
+    if (!marketKey) return json(400, { error: "Missing market." });
+    if (clean.error) return json(400, { error: clean.error });
+    if (
+      !(await limited(repo, "comment", author, [
+        [15_000, 1],
+        [3_600_000, 30],
+      ]))
+    ) {
+      return json(429, { error: "Slow down and try again." });
+    }
+    let parentId = cleanKey(str(body.parentId), 80) || null;
+    if (parentId) {
+      const existing = await repo.listComments(marketKey);
+      const parent = existing.find((comment) => comment.id === parentId);
+      if (!parent) return json(400, { error: "That thread is gone." });
+      if (parent.parentId) parentId = parent.parentId;
+    }
+    const onchainId = onchainOf(body.onchainId);
+    const held = await holderSnapshot(onchainId, author);
+    const comment: CommentRow = {
+      id: newId("cmt"),
+      marketKey,
+      author,
+      parentId,
+      body: clean.text,
+      createdAt: now(),
+      likes: 0,
+      holder: held.holder,
+      holderSide: held.holderSide,
+      holderShares: held.holderShares,
+      hidden: false,
+    };
+    await repo.insertComment(comment);
+    await repo.recordAction("comment", author, now());
+    return json(201, { comment: publicComment(comment, false) });
+  }
+
+  async function like(request: Request): Promise<Response> {
+    const repo = await store();
+    if (!repo) return comingSoon();
+    const author = await sessionAddress(request);
+    if (!author) return json(401, { error: "Sign in with your wallet." });
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const id = cleanKey(str(body.id));
+    if (!id) return json(400, { error: "Missing comment." });
+    if (!(await limited(repo, "like", author, [[3_600_000, 60]]))) {
+      return json(429, { error: "Slow down and try again." });
+    }
+    const likes = await repo.toggleLike(id, author);
+    await repo.recordAction("like", author, now());
+    const liked = (await repo.likedSubjects(author, [id])).has(id);
+    return json(200, { id, likes, liked });
+  }
+
+  async function report(request: Request): Promise<Response> {
+    const repo = await store();
+    if (!repo) return comingSoon();
+    const author = await sessionAddress(request);
+    if (!author) return json(401, { error: "Sign in with your wallet." });
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const id = cleanKey(str(body.id));
+    const reason = sanitizeText(str(body.reason) || "spam", 200);
+    if (!id) return json(400, { error: "Missing comment." });
+    if (reason.error && str(body.reason)) return json(400, { error: reason.error });
+    if (!(await limited(repo, "report", author, [[3_600_000, 10]]))) {
+      return json(429, { error: "Slow down and try again." });
+    }
+    const result = await repo.report({
+      id: newId("rpt"),
+      subject: id,
+      reporter: author,
+      reason: reason.text || "spam",
+      kind: "comment",
+    });
+    await repo.recordAction("report", author, now());
+    if (result === "duplicate") return json(409, { error: "Already reported." });
+    return json(200, { ok: true });
+  }
+
+  async function listCalls(url: URL): Promise<Response> {
+    if (mode === "disabled") return json(200, { mode, notice: "Comments coming soon", calls: [] });
+    const repo = await store();
+    if (!repo) return json(200, { mode, notice: "Comments coming soon", calls: [] });
+    const marketKey = cleanKey(url.searchParams.get("marketKey") ?? "");
+    const calls = await repo.listCalls(marketKey || undefined);
+    const marks = await marksFor(calls);
+    return json(200, {
+      mode,
+      calls: calls.map((call) => {
+        const prices = call.onchainId == null ? null : marks.get(String(call.onchainId));
+        const mark = prices?.[call.outcome] ?? null;
+        return attachCall(call, mark);
+      }),
+    });
+  }
+
+  async function postCall(request: Request): Promise<Response> {
+    const repo = await store();
+    if (!repo) return comingSoon();
+    const author = await sessionAddress(request);
+    if (!author) return json(401, { error: "Sign in with your wallet." });
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const marketKey = cleanKey(str(body.marketKey));
+    const side = sideOf(body.side);
+    const outcome = onchainOf(body.outcome);
+    const thesis = sanitizeText(str(body.thesis), THESIS_MAX);
+    const onchainId = onchainOf(body.onchainId);
+    const sideMatches =
+      (outcome === 0 && (side === "yes" || side === "up")) ||
+      (outcome !== 0 && (side === "no" || side === "down"));
+    if (!marketKey || !side || outcome == null || !sideMatches)
+      return json(400, { error: "Pick a side." });
+    if (thesis.error) return json(400, { error: thesis.error });
+    if (onchainId == null) return json(400, { error: "This market is not on chain yet." });
+    if (
+      !(await limited(repo, "call", author, [
+        [60_000, 1],
+        [86_400_000, 20],
+      ]))
+    ) {
+      return json(429, { error: "Slow down and try again." });
+    }
+    let snapshot;
+    try {
+      snapshot = await chain().snapshot(onchainId);
+    } catch {
+      return json(503, { error: "Couldn't read the market price. Try again." });
+    }
+    const entry = snapshot.prices[outcome];
+    if (entry == null) return json(400, { error: "That outcome is not on this market." });
+    const call: CallRow = {
+      id: newId("call"),
+      marketKey,
+      onchainId,
+      author,
+      outcome,
+      side,
+      entryPrice: entry,
+      odds: entry > 0 ? Math.round((1 / entry) * 100) / 100 : null,
+      blockNumber: snapshot.blockNumber.toString(),
+      thesis: thesis.text,
+      createdAt: now(),
+      verified: true,
+      hidden: false,
+      likes: 0,
+    };
+    await repo.insertCall(call);
+    await repo.recordAction("call", author, now());
+    return json(201, { call: attachCall(call, entry) });
+  }
+
+  async function leaderboard(): Promise<Response> {
+    let books = new Map<string, TraderBook>();
+    let marks = new Map<string, number[]>();
+    try {
+      const book = await chain().book();
+      books = buildBooks(book);
+      marks = new Map(
+        book.markets.map((market) => [
+          market.marketId,
+          market.pricesWad.map((price) => Number(formatPrice(price))),
+        ]),
+      );
+    } catch {
+      books = new Map();
+    }
+    const traders = [...books.values()]
+      .map((trader) => ({
+        address: trader.address,
+        pnl: rawToNumber(trader.allTime),
+        pnlLabel: formatSignedUsd(trader.allTime),
+        winRate: trader.winRate,
+        markets: trader.markets.length,
+        explorer: explorerAddress(trader.address),
+      }))
+      .sort((a, b) => b.pnl - a.pnl)
+      .slice(0, 25);
+    const repo = await store();
+    if (mode === "disabled" || !repo) {
+      return json(200, { mode, notice: "Comments coming soon", callers: [], traders });
+    }
+    const calls = await repo.listCalls();
+    const byAuthor = new Map<string, CallRow[]>();
+    for (const call of calls) {
+      const list = byAuthor.get(call.author) ?? [];
+      list.push(call);
+      byAuthor.set(call.author, list);
+    }
+    const callers = [...byAuthor.entries()].map(([address, list]) => {
+      let hits = 0;
+      let scored = 0;
+      let returnSum = 0;
+      for (const call of list) {
+        const mark =
+          call.onchainId == null
+            ? null
+            : (marks.get(String(call.onchainId))?.[call.outcome] ?? null);
+        if (mark == null || call.entryPrice <= 0) continue;
+        const entryCents = Math.round(call.entryPrice * 100);
+        const markCents = Math.round(mark * 100);
+        if (entryCents === markCents) continue;
+        scored += 1;
+        if (markCents > entryCents) hits += 1;
+        returnSum += (mark - call.entryPrice) / call.entryPrice;
+      }
+      const accuracy = scored ? hits / scored : null;
+      const avgReturn = scored ? returnSum / scored : null;
+      const trader = books.get(address);
+      return {
+        address,
+        calls: list.length,
+        accuracy,
+        avgReturn,
+        pnl: trader ? rawToNumber(trader.allTime) : null,
+        pnlLabel: trader ? formatSignedUsd(trader.allTime) : null,
+        winRate: trader?.winRate ?? null,
+        explorer: explorerAddress(address),
+      };
+    });
+    callers.sort(
+      (a, b) =>
+        (b.accuracy ?? -1) - (a.accuracy ?? -1) ||
+        (b.avgReturn ?? -1) - (a.avgReturn ?? -1) ||
+        b.calls - a.calls,
+    );
+    return json(200, { mode, callers, traders });
+  }
+
+  async function chainView(url: URL): Promise<Response> {
+    const onchainId = onchainOf(url.searchParams.get("onchainId"));
+    const requested = (url.searchParams.get("addresses") ?? "")
+      .split(",")
+      .map((item) => addressOf(item))
+      .filter((item): item is string => Boolean(item))
+      .slice(0, 40);
+    if (onchainId == null) {
+      return json(200, { chain: false, holders: [], positions: [], activity: [], traders: {} });
+    }
+    try {
+      const book = await chain().book();
+      const books = buildBooks(book);
+      const market = book.markets.find((item) => item.marketId === String(onchainId));
+      const trades = book.trades.filter((trade) => trade.marketId === String(onchainId));
+      const holders = [];
+      const positions = [];
+      for (const trader of books.values()) {
+        const row = trader.markets.find((item) => item.marketId === String(onchainId));
+        const position = primaryPosition(row);
+        if (!position || !row) continue;
+        const avg = position.shares > 0n ? Number(position.cost) / Number(position.shares) : 0;
+        const common = {
+          address: trader.address,
+          label: position.label,
+          sharesLabel: formatShares(position.shares),
+          pnl: rawToNumber(row.pnl),
+          pnlLabel: formatSignedUsd(row.pnl),
+          explorer: explorerAddress(trader.address),
+        };
+        holders.push({ ...common, value: rawToNumber(position.value) });
+        positions.push({ ...common, avgLabel: `${Math.round(avg * 100)}¢` });
+      }
+      holders.sort((a, b) => b.value - a.value);
+      positions.sort((a, b) => b.pnl - a.pnl);
+      const activity = [...trades]
+        .reverse()
+        .slice(0, 40)
+        .map((trade) => ({
+          id: `${trade.block}-${trade.logIndex}`,
+          address: trade.trader,
+          side: trade.isBuy ? "buy" : "sell",
+          label: market?.names[trade.outcome]
+            ? market.names[trade.outcome]
+            : trade.outcome === 0
+              ? "YES"
+              : "NO",
+          amountLabel: formatSignedUsd(trade.collateral).replace("+", ""),
+          priceLabel: `${Math.round(Number(formatPrice(trade.priceWad)) * 100)}¢`,
+          block: String(trade.block),
+          explorer: explorerAddress(trade.trader),
+        }));
+      const traders: Record<string, unknown> = {};
+      const wanted = new Set<string>([...requested, ...holders.map((row) => row.address)]);
+      for (const address of wanted) {
+        const trader = books.get(address);
+        const row = trader?.markets.find((item) => item.marketId === String(onchainId));
+        const position = primaryPosition(row);
+        traders[address] = {
+          positionLabel: position ? `${position.label} ${formatShares(position.shares)} sh` : null,
+          pnl: row ? rawToNumber(row.pnl) : null,
+          pnlLabel: row ? formatSignedUsd(row.pnl) : null,
+          allTime: trader ? rawToNumber(trader.allTime) : null,
+          allTimeLabel: trader ? formatSignedUsd(trader.allTime) : null,
+          winRate: trader?.winRate ?? null,
+          winRateLabel: trader?.winRate == null ? null : `${Math.round(trader.winRate * 100)}%`,
+          explorer: explorerAddress(address),
+        };
+      }
+      return json(200, {
+        chain: true,
+        block: book.blockNumber.toString(),
+        names: market?.names ?? [],
+        prices: market ? market.pricesWad.map((price) => Number(formatPrice(price))) : [],
+        holders: holders.slice(0, 20),
+        positions: positions.slice(0, 20),
+        activity,
+        traders,
+      });
+    } catch {
+      return json(200, { chain: false, holders: [], positions: [], activity: [], traders: {} });
+    }
+  }
+
+  async function hide(request: Request): Promise<Response> {
+    const repo = await store();
+    if (!repo) return comingSoon();
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const message = str(body.message);
+    const signature = str(body.signature);
+    const parsed = parseAdminMessage(message);
+    if (!parsed) return json(400, { error: "Sign the hide message." });
+    const nonce = await repo.takeNonce(parsed.nonce);
+    if (!nonce || nonce.message !== message || nonce.expiresAt <= now()) {
+      return json(401, { error: "That signature expired." });
+    }
+    if (!sameAddress(nonce.address, owner)) return json(403, { error: "Not allowed." });
+    const ok = await signatureMatches(owner, message, signature);
+    if (!ok) return json(403, { error: "Not allowed." });
+    const hidden = await repo.setHidden(parsed.kind, parsed.id, parsed.hide);
+    if (!hidden) return json(404, { error: "Not found." });
+    return json(200, { ok: true, hidden: parsed.hide });
+  }
+
+  return { mode, handle };
+}
+
+function formatPrice(wad: bigint): string {
+  const whole = wad / 10n ** 18n;
+  const frac = wad % 10n ** 18n;
+  const micros = frac / 10n ** 12n;
+  return `${whole}.${micros.toString().padStart(6, "0")}`;
+}
+
+let singleton: ReturnType<typeof createSocialApp> | null = null;
+
+export function handleSocialRequest(request: Request): Promise<Response> {
+  singleton ??= createSocialApp();
+  return singleton.handle(request);
+}
