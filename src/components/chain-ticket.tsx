@@ -242,6 +242,7 @@ export function ChainTicket({
     await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
     await queryClient.invalidateQueries({
       predicate: (query) => {
+        // Wagmi keys keep bigint args. JSON.stringify throws "Do not know how to serialize a BigInt".
         const key = hashQueryKey(query.queryKey);
         return key.includes("allowance") || key.includes("balanceOf");
       },
