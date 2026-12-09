@@ -194,6 +194,9 @@ export function HomeBoard() {
       </div>
       <div className="mt-8 mb-3 flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">All markets</h2>
+        <Link to="/rounds" className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-sm font-semibold text-fg">
+          5-minute rounds
+        </Link>
         <div className="flex items-center gap-2 text-faint">
           <Search className="size-4" />
           <input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Filter markets" placeholder="Filter" className="h-8 w-28 bg-transparent text-sm outline-none" />

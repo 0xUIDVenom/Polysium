@@ -1,8 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, toHex } from "viem";
+import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, keccak256, toBytes, toHex } from "viem";
 import { Shell } from "@/components/shell";
 import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
+import { AERO_HYPE_USDC, RAMSES_HYPE_USDC } from "@/lib/elysium-dex";
+import roundsArtifact from "@/lib/rounds-deploy.json";
+import twapArtifact from "@/lib/twap-deploy.json";
 import {
   LAUNCH_CHAIN_ID,
   LAUNCH_OWNER,
@@ -155,6 +158,18 @@ function DeployPage() {
   const [swapOwnerRead, setSwapOwnerRead] = useState("");
   const [kntqIds, setKntqIds] = useState<Record<string, string>>({});
   const [kntqAllowance, setKntqAllowance] = useState<bigint | null>(null);
+  const [roundsAddr, setRoundsAddr] = useState("");
+  const [liveCaps, setLiveCaps] = useState("");
+  const [queuedCaps, setQueuedCaps] = useState("");
+  const [reserveBal, setReserveBal] = useState("");
+  const [liveFee, setLiveFee] = useState("");
+  const [twapAddr, setTwapAddr] = useState("");
+  const [roundWallet, setRoundWallet] = useState("");
+  const [roundGlobal, setRoundGlobal] = useState("");
+  const [roundMin, setRoundMin] = useState("");
+  const [roundDeviation, setRoundDeviation] = useState("");
+  const [roundMinMove, setRoundMinMove] = useState("");
+  const hypeId = keccak256(toBytes("HYPE"));
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
   const ownerOk = same(account, LAUNCH_OWNER);
@@ -566,6 +581,117 @@ function DeployPage() {
     }
   }
 
+  const deviationOk = /^[0-9]+$/.test(roundDeviation) && Number(roundDeviation) >= 1 && Number(roundDeviation) <= 200;
+  const moveOk = /^[0-9]+$/.test(roundMinMove) && Number(roundMinMove) >= 1 && Number(roundMinMove) <= 100;
+  const roundCaps =
+    /^[0-9]+$/.test(roundWallet) &&
+    /^[0-9]+$/.test(roundGlobal) &&
+    /^[0-9]+$/.test(roundMin) &&
+    deviationOk &&
+    moveOk &&
+    BigInt(roundWallet || "0") > 0n &&
+    BigInt(roundWallet || "0") <= 2_000_000n &&
+    BigInt(roundGlobal || "0") >= BigInt(roundWallet || "0") &&
+    BigInt(roundGlobal || "0") <= 8_000_000n &&
+    BigInt(roundMin || "0") > 0n;
+
+  async function deployRounds() {
+    if (!feeReserve || !ownerAllowed) return;
+    const receipt = await run("Deploy rounds", () =>
+      wallet().deployContract({
+        abi: roundsArtifact.abi as Abi,
+        bytecode: roundsArtifact.bytecode as `0x${string}`,
+        args: [LAUNCH_USDC, feeReserve],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt?.contractAddress) setRoundsAddr(receipt.contractAddress);
+  }
+
+  async function deployTwap() {
+    if (!ownerAllowed) return;
+    const receipt = await run("Deploy TWAP source", () =>
+      wallet().deployContract({
+        abi: twapArtifact.abi as Abi,
+        bytecode: twapArtifact.bytecode as `0x${string}`,
+        args: [],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt?.contractAddress) setTwapAddr(receipt.contractAddress);
+  }
+
+  async function readRoundStatus() {
+    if (!roundsAddr) return;
+    setError("");
+    try {
+      const asset = (await publicClient.readContract({
+        address: roundsAddr as Address,
+        abi: roundsArtifact.abi as Abi,
+        functionName: "assets",
+        args: [hypeId],
+      })) as readonly unknown[];
+      const walletUnits = asset[4] as bigint;
+      const roundUnits = asset[5] as bigint;
+      setLiveCaps(`Wallet ${dollars(walletUnits)} · round ${dollars(roundUnits)}. Hard ceiling $5 and $12.`);
+      const pending = (await publicClient.readContract({
+        address: roundsAddr as Address,
+        abi: roundsArtifact.abi as Abi,
+        functionName: "pendingCaps",
+        args: [hypeId],
+      })) as readonly [bigint, bigint, bigint, boolean];
+      setQueuedCaps(
+        pending[3]
+          ? `Queued wallet ${dollars(pending[1])} and round ${dollars(pending[2])}. Executes after ${new Date(Number(pending[0]) * 1000).toISOString()}.`
+          : "No cap increase is queued.",
+      );
+      const fee = (await publicClient.readContract({
+        address: roundsAddr as Address,
+        abi: roundsArtifact.abi as Abi,
+        functionName: "feeBps",
+      })) as bigint;
+      setLiveFee(`${fee.toString()} bps`);
+      if (feeReserve) {
+        const bal = (await publicClient.readContract({
+          address: LAUNCH_USDC,
+          abi: erc20Abi,
+          functionName: "balanceOf",
+          args: [feeReserve as Address],
+        })) as bigint;
+        setReserveBal(dollars(bal));
+      }
+    } catch (err) {
+      setError(shortError(err));
+    }
+  }
+
+  async function addHypeAsset() {
+    if (!roundsAddr || !twapAddr || !roundCaps || !ownerAllowed) return;
+    const fed = await run("Set HYPE pools", () =>
+      wallet().writeContract({
+        address: twapAddr as Address,
+        abi: twapArtifact.abi as Abi,
+        functionName: "setFeed",
+        args: [hypeId, RAMSES_HYPE_USDC, AERO_HYPE_USDC, true, 18, 6, Number(roundDeviation), Number(roundMinMove), BigInt(roundMin)],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!fed) return;
+    await run("Add HYPE", () =>
+      wallet().writeContract({
+        address: roundsAddr as Address,
+        abi: roundsArtifact.abi as Abi,
+        functionName: "addAsset",
+        args: [hypeId, "HYPE", twapAddr, 300, Number(roundMinMove), BigInt(roundWallet), BigInt(roundGlobal)],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+  }
+
   const json = exchange
     ? JSON.stringify(
         deploymentJson({
@@ -813,6 +939,81 @@ function DeployPage() {
             </div>
           </Step>
         </ol>
+
+        <section className="mt-8 rounded-2xl border border-line p-4">
+          <h2 className="text-lg font-semibold text-fg">5-minute rounds</h2>
+          <p className="mt-2 text-sm text-muted">
+            HYPE is priced from the Ramses pool {RAMSES_HYPE_USDC.slice(0, 8)}… and the Aerodrome pool {AERO_HYPE_USDC.slice(0, 8)}…. Bets close at the lock. Both 5-minute averages are measured after that. Launch caps are $2 per wallet and $8 per round. A later increase waits 24 hours and stops at $5 per wallet and $12 per round. The safe level depends on DEX liquidity, not on the house pool. Settled rounds pay 3% into the same fee reserve as HypeSwap. Refunds pay nothing. The price source on this page is the TWAP.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="Round wallet cap" hint="launch max 2000000 = $2" value={roundWallet} onChange={setRoundWallet} />
+            <Field label="Round cap" hint="launch max 8000000 = $8" value={roundGlobal} onChange={setRoundGlobal} />
+            <Field label="Min in-range liquidity" hint="harmonic mean over each window" value={roundMin} onChange={setRoundMin} />
+            <Field label="Max disagreement, bps" hint="1 to 200. 50 is half a percent" value={roundDeviation} onChange={setRoundDeviation} />
+            <Field label="Minimum move, bps" hint="default 10. Smaller moves refund" value={roundMinMove} onChange={setRoundMinMove} />
+          </div>
+          <label className="mt-3 block text-sm">
+            <span className="font-semibold text-fg">Safe address (optional)</span>
+            <input
+              value={safeOwner}
+              spellCheck={false}
+              onChange={(event) => {
+                const next = event.target.value.trim();
+                setSafeOwner(next);
+                setEoaAck(false);
+                try {
+                  localStorage.setItem(SAFE_STORE, next);
+                } catch {
+                  /* the field still holds the address for this visit */
+                }
+              }}
+              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-[#8B9CFF]"
+            />
+          </label>
+          {ownerCode === "checking" ? <p className="mt-2 text-sm text-muted">Reading code at that address.</p> : null}
+          {ownerCode === "eoa" ? (
+            <div className="mt-2">
+              <p className="text-sm text-down">This address has no code. It is an EOA, not a Safe.</p>
+              <label className="mt-2 flex items-start gap-2 text-sm text-fg">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={eoaAck}
+                  onChange={(event) => setEoaAck(event.target.checked)}
+                />
+                <span>I understand: temporary EOA owner, will transfer to a Safe later</span>
+              </label>
+            </div>
+          ) : null}
+          {ownerCode === "safe" ? <p className="mt-2 text-sm text-up">That address has code.</p> : null}
+          {ownerCode === "unread" ? <p className="mt-2 text-sm text-down">Could not read code for that address.</p> : null}
+          {account && safeOwner.toLowerCase() === account.toLowerCase() ? (
+            <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be a Safe address.</p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !ownerAllowed || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
+              Deploy rounds
+            </Action>
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || Boolean(twapAddr)} onClick={() => void deployTwap()}>
+              Deploy TWAP source
+            </Action>
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || !roundsAddr || !twapAddr || !roundCaps} onClick={() => void addHypeAsset()}>
+              Add HYPE rounds
+            </Action>
+          </div>
+          <div className="mt-3">
+            <Action disabled={!roundsAddr || Boolean(busy)} onClick={() => void readRoundStatus()}>
+              Read caps and fees
+            </Action>
+          </div>
+          {liveCaps ? <p className="mt-2 text-sm text-fg">{liveCaps}</p> : null}
+          {queuedCaps ? <p className="mt-1 text-sm text-muted">{queuedCaps}</p> : null}
+          {liveFee ? <p className="mt-1 text-sm text-fg">Round fee {liveFee}. Maximum 500 bps.</p> : null}
+          {reserveBal ? <p className="mt-1 text-sm text-fg">Fee reserve {reserveBal} USDC</p> : null}
+          {feeReserve ? <p className="mt-2 break-all text-sm text-fg">Shared fee reserve {feeReserve}</p> : <p className="mt-2 text-sm text-muted">Deploy the HypeSwap fee reserve first. Rounds pays into that contract.</p>}
+          {roundsAddr ? <p className="mt-2 break-all text-sm text-fg">Rounds {roundsAddr}</p> : null}
+          {twapAddr ? <p className="mt-1 break-all text-sm text-fg">TWAP source {twapAddr}</p> : null}
+        </section>
 
         {busy ? <p className="mt-4 text-sm text-fg">Waiting for {busy}…</p> : null}
         {note ? <p className="mt-2 text-sm text-up">{note}</p> : null}

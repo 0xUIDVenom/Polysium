@@ -17,6 +17,7 @@ import { Route as InvestRouteImport } from './routes/invest'
 import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as PortfolioRouteImport } from './routes/portfolio'
 import { Route as ProRouteImport } from './routes/pro'
+import { Route as RoundsRouteImport } from './routes/rounds'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AdminDeployRouteImport } from './routes/admin.deploy'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
@@ -64,6 +65,11 @@ const ProRoute = ProRouteImport.update({
   path: '/pro',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RoundsRoute = RoundsRouteImport.update({
+  id: '/rounds',
+  path: '/rounds',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
@@ -104,6 +110,7 @@ export interface FileRoutesByFullPath {
   '/leaderboard': typeof LeaderboardRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
+  '/rounds': typeof RoundsRoute
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
   '/c/$slug': typeof CSlugRoute
@@ -120,6 +127,7 @@ export interface FileRoutesByTo {
   '/leaderboard': typeof LeaderboardRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
+  '/rounds': typeof RoundsRoute
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
   '/c/$slug': typeof CSlugRoute
@@ -137,6 +145,7 @@ export interface FileRoutesById {
   '/leaderboard': typeof LeaderboardRoute
   '/portfolio': typeof PortfolioRoute
   '/pro': typeof ProRoute
+  '/rounds': typeof RoundsRoute
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
   '/c/$slug': typeof CSlugRoute
@@ -155,6 +164,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/portfolio'
     | '/pro'
+    | '/rounds'
     | '/terms'
     | '/admin/deploy'
     | '/c/$slug'
@@ -171,6 +181,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/portfolio'
     | '/pro'
+    | '/rounds'
     | '/terms'
     | '/admin/deploy'
     | '/c/$slug'
@@ -187,6 +198,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/portfolio'
     | '/pro'
+    | '/rounds'
     | '/terms'
     | '/admin/deploy'
     | '/c/$slug'
@@ -204,6 +216,7 @@ export interface RootRouteChildren {
   LeaderboardRoute: typeof LeaderboardRoute
   PortfolioRoute: typeof PortfolioRoute
   ProRoute: typeof ProRoute
+  RoundsRoute: typeof RoundsRoute
   TermsRoute: typeof TermsRoute
   AdminDeployRoute: typeof AdminDeployRoute
   CSlugRoute: typeof CSlugRoute
@@ -270,6 +283,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rounds': {
+      id: '/rounds'
+      path: '/rounds'
+      fullPath: '/rounds'
+      preLoaderRoute: typeof RoundsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/terms': {
       id: '/terms'
       path: '/terms'
@@ -324,6 +344,7 @@ const rootRouteChildren: RootRouteChildren = {
   LeaderboardRoute: LeaderboardRoute,
   PortfolioRoute: PortfolioRoute,
   ProRoute: ProRoute,
+  RoundsRoute: RoundsRoute,
   TermsRoute: TermsRoute,
   AdminDeployRoute: AdminDeployRoute,
   CSlugRoute: CSlugRoute,

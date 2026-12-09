@@ -48,6 +48,7 @@ export const exchangeAddress = addr("VITE_EXCHANGE_ADDRESS") || (chainTarget ===
 export const quoteAddress = addr("VITE_QUOTE_ADDRESS") || (chainTarget === "mainnet" ? deployedAddr(deployed.quote) : "");
 export const swapHelperAddress =
   addr("VITE_SWAP_HELPER") || (chainTarget === "mainnet" ? deployedAddr(deployed.swapHelper ?? "") : "");
+export const roundsAddress = chainTarget === "mainnet" ? deployedAddr(deployed.rounds ?? "") : "";
 export const exchangeConfigured = Boolean(exchangeAddress && quoteAddress);
 export const mainnetBeta =
   chainTarget === "mainnet" && String(import.meta.env.VITE_MAINNET_BETA ?? "true").toLowerCase() !== "false";
