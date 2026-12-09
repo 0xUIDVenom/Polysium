@@ -27,8 +27,11 @@ export function createMemoryRepo(): SocialRepo {
       return nonces.get(nonce) ?? null;
     },
     async takeNonce(nonce) {
-      const row = nonces.get(nonce) ?? null;
-      if (row) nonces.delete(nonce);
+      // Get and delete with no await between them, matching DELETE ... RETURNING:
+      // one of several parallel verifies receives the row, the rest receive null.
+      const row = nonces.get(nonce);
+      if (!row) return null;
+      nonces.delete(nonce);
       return row;
     },
     async putSession(row) {

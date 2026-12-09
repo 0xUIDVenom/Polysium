@@ -19,6 +19,7 @@ function call(
 ) {
   const headers = new Headers(init.headers);
   if (init.cookie) headers.set("cookie", init.cookie);
+  if (!headers.has("origin")) headers.set("origin", "http://127.0.0.1:8080");
   return new Request(`http://127.0.0.1:8080${path}`, {
     method: init.method ?? "GET",
     headers,
@@ -461,9 +462,11 @@ describe("social API", () => {
     }
   });
 
-  it("strips obfuscated links and keeps bare addresses as text", () => {
+  it("strips obfuscated links and wallet addresses", () => {
     assert.equal(sanitizeText("see example[.]com/phish", 200).text, "see [link removed]");
     assert.equal(sanitizeText("see example\uFF0Ecom/phish", 200).text, "see [link removed]");
+    assert.equal(sanitizeText("see evil\u2024com/phish", 200).text, "see [link removed]");
+    assert.equal(sanitizeText("see evil . com/phish", 200).text, "see [link removed]");
     assert.equal(sanitizeText("go bit.ly/abc now", 200).text, "go [link removed] now");
     assert.equal(
       sanitizeText("see ex\u200bample.com please", 200).text,
@@ -473,7 +476,7 @@ describe("social API", () => {
     const address = `0x${"ab".repeat(20)}`;
     assert.equal(
       sanitizeText(`wallet ${address} holds 12.4`, 200).text,
-      `wallet ${address} holds 12.4`,
+      "wallet [address removed] holds 12.4",
     );
   });
 
@@ -525,6 +528,46 @@ describe("social API", () => {
     );
     assert.equal(posted.status, 201);
     assert.deepEqual(seen, [0]);
+  });
+
+  it("rejects a call on a closed market and a second call by the same wallet", async () => {
+    let clock = 1_700_000_000_000;
+    let status: "open" | "settled" = "settled";
+    const author = privateKeyToAccount(generatePrivateKey());
+    const app = createSocialApp({
+      now: () => clock,
+      repo: createMemoryRepo(),
+      chain: {
+        async snapshot() {
+          return { blockNumber: 20n, prices: [0.4, 0.6], names: ["Yes", "No"], status };
+        },
+        async book() {
+          return { blockNumber: 20n, indexed: true, trades: [], redeems: [], markets: [] };
+        },
+      },
+    });
+    const cookie = await signIn(app, author.address, author);
+    const body = {
+      marketKey: "hype-ge-60-dec22",
+      outcome: 0,
+      side: "yes",
+      thesis: "Still live",
+    };
+    const closed = await app.handle(
+      call("/api/social/calls", { method: "POST", headers: CSRF, cookie, body }),
+    );
+    assert.equal(closed.status, 400);
+    status = "open";
+    clock += 60_001;
+    const posted = await app.handle(
+      call("/api/social/calls", { method: "POST", headers: CSRF, cookie, body }),
+    );
+    assert.equal(posted.status, 201);
+    clock += 60_001;
+    const again = await app.handle(
+      call("/api/social/calls", { method: "POST", headers: CSRF, cookie, body }),
+    );
+    assert.equal(again.status, 409);
   });
 
   it("drops expired nonces on the next write and bounds log scans", async () => {

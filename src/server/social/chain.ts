@@ -324,7 +324,10 @@ type LogIndex = {
   transfers: TransferEvent[];
   seen: Set<string>;
   checkedAt: number;
+  failedAt?: number;
 };
+
+const LOG_FAIL_COOLDOWN_MS = 30_000;
 
 const globalCache = globalThis as typeof globalThis & {
   __polysiumLogIndex?: LogIndex;
@@ -421,28 +424,35 @@ export function createRpcChain(options?: {
           };
         }
         index.seen ??= new Set();
-        const fresh = index.through >= blockNumber && now() - index.checkedAt < ttl;
-        if (!fresh) {
+        const cooling = index.failedAt != null && now() - index.failedAt < LOG_FAIL_COOLDOWN_MS;
+        const fresh =
+          index.through >= blockNumber && now() - index.checkedAt < ttl && index.failedAt == null;
+        if (!fresh && !cooling) {
           const pending = indexRanges(
             blockNumber,
             index.through + 1n < deployBlock ? deployBlock : index.through + 1n,
           );
           let scanned = 0;
-          for (const range of pending) {
-            if (scanned >= CHUNKS_PER_PASS) break;
-            const chunk = await client.getLogs({
-              address: exchange,
-              fromBlock: range.from,
-              toBlock: range.to,
-            });
-            absorbLogs(chunk, index);
-            index.through = range.to;
-            scanned += 1;
+          try {
+            for (const range of pending) {
+              if (scanned >= CHUNKS_PER_PASS) break;
+              const chunk = await client.getLogs({
+                address: exchange,
+                fromBlock: range.from,
+                toBlock: range.to,
+              });
+              absorbLogs(chunk, index);
+              index.through = range.to;
+              scanned += 1;
+            }
+            delete index.failedAt;
+          } catch {
+            index.failedAt = now();
           }
           index.checkedAt = now();
           globalCache.__polysiumLogIndex = index;
         }
-        const indexed = index.through >= blockNumber;
+        const indexed = index.failedAt == null && index.through >= blockNumber;
         const count = Number(
           await client.readContract({
             address: exchange,

@@ -36,6 +36,7 @@ export function newId(prefix: string): string {
   return `${prefix}_${randomBytes(12).toString("hex")}`;
 }
 
+/** EIP-4361 (Sign-In with Ethereum). `domain` and `uri` are the request host. */
 export function buildSignInMessage(input: {
   domain: string;
   address: string;

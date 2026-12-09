@@ -35,10 +35,14 @@ function neutralizeLinks(input: string): string {
   const text = input
     .replace(INVISIBLE, "")
     .replace(/[\u3002\uFF0E\uFE52\uFF61]/g, ".")
+    .replace(/[\u2024\u02D9]/g, ".")
     .replace(/hxxps/gi, "https")
     .replace(/hxxp/gi, "http")
-    .replace(DOT_TRICK, ".");
-  return text.replace(DOMAIN, "[link removed]");
+    .replace(DOT_TRICK, ".")
+    .replace(/\s*\.\s*/g, ".");
+  return text
+    .replace(DOMAIN, "[link removed]")
+    .replace(/\b0x[a-fA-F0-9]{40}\b/g, "[address removed]");
 }
 
 export function sanitizeText(input: string, max: number): { text: string; error?: string } {

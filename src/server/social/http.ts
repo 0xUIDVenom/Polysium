@@ -79,22 +79,48 @@ function socialPath(request: Request): string {
   return path.slice(at + marker.length) || "/";
 }
 
-function originOf(request: Request): { host: string; proto: string; origin: string } {
+function originOf(
+  request: Request,
+  env: NodeJS.ProcessEnv,
+): { host: string; proto: string; origin: string } {
   const url = new URL(request.url);
-  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host)
+  // Vercel overwrites x-forwarded-host and x-forwarded-proto with the public
+  // host (polysium.app in production). Off Vercel those headers are spoofable,
+  // so the SIWE domain is the Host header the request actually arrived on.
+  const host = (
+    env.VERCEL
+      ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host)
+      : (request.headers.get("host") ?? url.host)
+  )
     .split(",")[0]
     .trim();
-  const forwarded = request.headers.get("x-forwarded-proto");
-  const proto = (forwarded ?? new URL(request.url).protocol.replace(":", "")).split(",")[0].trim();
+  const proto = (
+    env.VERCEL
+      ? (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", ""))
+      : url.protocol.replace(":", "")
+  )
+    .split(",")[0]
+    .trim();
   return { host, proto, origin: `${proto}://${host}` };
 }
 
-function csrfOk(request: Request): boolean {
+function csrfOk(request: Request, env: NodeJS.ProcessEnv): boolean {
   if (request.headers.get("x-polysium-csrf") !== "1") return false;
   const origin = request.headers.get("origin");
   if (!origin) return true;
   try {
-    return new URL(origin).host === originOf(request).host;
+    return new URL(origin).host === originOf(request, env).host;
+  } catch {
+    return false;
+  }
+}
+
+/** Verify requires Origin, and it must be the same host the SIWE message names. */
+function originMatchesHost(request: Request, env: NodeJS.ProcessEnv): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).host === originOf(request, env).host;
   } catch {
     return false;
   }
@@ -287,7 +313,7 @@ export function createSocialApp(deps: Deps = {}) {
       if (request.method !== "GET" && request.method !== "POST" && request.method !== "DELETE") {
         return json(405, { error: "Method not allowed." });
       }
-      if (request.method !== "GET" && !csrfOk(request)) {
+      if (request.method !== "GET" && !csrfOk(request, env)) {
         return json(403, { error: "Request was rejected." });
       }
 
@@ -334,7 +360,7 @@ export function createSocialApp(deps: Deps = {}) {
       return json(429, { error: "Slow down and try again." });
     }
     const nonce = newNonce();
-    const where = originOf(request);
+    const where = originOf(request, env);
     const purpose = body.purpose === "hide" ? "hide" : "signin";
     let message: string;
     if (purpose === "hide") {
@@ -378,8 +404,12 @@ export function createSocialApp(deps: Deps = {}) {
     const signature = str(body.signature);
     const parsed = parseSignInMessage(message);
     if (!parsed) return json(400, { error: "Sign the Polysium message." });
-    const binding = signInBindingError(parsed, originOf(request).host, now());
+    const where = originOf(request, env);
+    const binding = signInBindingError(parsed, where.host, now());
     if (binding) return json(401, { error: binding });
+    if (!originMatchesHost(request, env)) {
+      return json(401, { error: "Sign-in was issued for a different site." });
+    }
     const repo = await store();
     if (!repo) return comingSoon();
     const nonce = await repo.getNonce(parsed.nonce);
@@ -394,15 +424,16 @@ export function createSocialApp(deps: Deps = {}) {
     ) {
       return json(401, { error: "That sign-in expired. Try again." });
     }
-    await repo.takeNonce(parsed.nonce);
     if (!sameAddress(nonce.address, parsed.address))
       return json(401, { error: "Signature did not match this wallet." });
     const ok = await signatureMatches(parsed.address, message, signature);
     if (!ok) return json(401, { error: "Signature did not match this wallet." });
+    const taken = await repo.takeNonce(parsed.nonce);
+    if (!taken) return json(401, { error: "That sign-in expired. Try again." });
     const token = newSessionToken();
     const address = parsed.address.toLowerCase();
     await repo.putSession({ tokenHash: hashToken(token), address, expiresAt: now() + SESSION_MS });
-    const secure = originOf(request).proto === "https";
+    const secure = where.proto === "https";
     return json(
       200,
       { address },
@@ -414,7 +445,7 @@ export function createSocialApp(deps: Deps = {}) {
     const repo = await store();
     const token = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
     if (repo && token) await repo.deleteSession(hashToken(token));
-    const secure = originOf(request).proto === "https";
+    const secure = originOf(request, env).proto === "https";
     return json(200, { ok: true }, { "set-cookie": sessionCookie("", 0, secure) });
   }
 
@@ -605,8 +636,12 @@ export function createSocialApp(deps: Deps = {}) {
     } catch {
       return json(503, { error: "Couldn't read the market price. Try again." });
     }
+    if (snapshot.status !== "open") return json(400, { error: "This market is not open." });
     const entry = snapshot.prices[outcome];
     if (entry == null) return json(400, { error: "That outcome is not on this market." });
+    if ((await repo.listCalls(marketKey)).some((call) => call.author === author)) {
+      return json(409, { error: "You already called this market." });
+    }
     const call: CallRow = {
       id: newId("call"),
       marketKey,
@@ -842,10 +877,11 @@ export function createSocialApp(deps: Deps = {}) {
     ) {
       return json(401, { error: "That signature expired." });
     }
-    await repo.takeNonce(parsed.nonce);
     if (!sameAddress(nonce.address, owner)) return json(403, { error: "Not allowed." });
     const ok = await signatureMatches(owner, message, signature);
     if (!ok) return json(403, { error: "Not allowed." });
+    const taken = await repo.takeNonce(parsed.nonce);
+    if (!taken) return json(401, { error: "That signature expired." });
     if (!(await consume(repo, "admin", owner.toLowerCase(), [[10 * 60_000, 30]]))) {
       return json(429, { error: "Slow down and try again." });
     }

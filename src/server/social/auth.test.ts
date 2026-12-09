@@ -35,6 +35,7 @@ function call(
 ) {
   const headers = new Headers(init.headers);
   if (init.cookie) headers.set("cookie", init.cookie);
+  if (!headers.has("origin")) headers.set("origin", "http://localhost");
   return new Request(`http://localhost${path}`, {
     method: init.method ?? "GET",
     headers,
@@ -43,21 +44,95 @@ function call(
 }
 
 describe("wallet session", () => {
-  it("builds an EIP-191 sign-in message with a single-use nonce", () => {
+  it("builds an EIP-4361 sign-in message for the request host", async () => {
     const message = buildSignInMessage({
-      domain: "polysium.xyz",
+      domain: "polysium.app",
       address: "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd",
-      uri: "https://polysium.xyz",
+      uri: "https://polysium.app",
       nonce: "a".repeat(32),
       issuedAt: "2026-12-09T00:00:00.000Z",
       expirationTime: "2026-12-09T00:10:00.000Z",
     });
-    const parsed = parseSignInMessage(message);
-    assert.equal(parsed?.chainId, 99901);
-    assert.equal(parsed?.nonce, "a".repeat(32));
-    assert.equal(parsed?.domain, "polysium.xyz");
-    assert.match(message, /polysium\.xyz wants you to sign in/);
-    assert.match(message, /Expiration Time:/);
+    assert.equal(
+      message,
+      [
+        "polysium.app wants you to sign in with your Ethereum account:",
+        "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd",
+        "",
+        "Sign in to Polysium.",
+        "",
+        "URI: https://polysium.app",
+        "Version: 1",
+        "Chain ID: 99901",
+        `Nonce: ${"a".repeat(32)}`,
+        "Issued At: 2026-12-09T00:00:00.000Z",
+        "Expiration Time: 2026-12-09T00:10:00.000Z",
+      ].join("\n"),
+    );
+    const app = createSocialApp({
+      repo: createMemoryRepo(),
+      chain,
+      env: { VERCEL: "1" } as NodeJS.ProcessEnv,
+    });
+    const account = privateKeyToAccount(generatePrivateKey());
+    const issuedRes = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: {
+          ...CSRF,
+          "x-forwarded-host": "polysium.app",
+          "x-forwarded-proto": "https",
+          origin: "https://polysium.app",
+        },
+        body: { address: account.address },
+      }),
+    );
+    const issued = (await issuedRes.json()) as { message: string };
+    assert.match(issued.message, /^polysium\.app wants you to sign in/m);
+    assert.match(issued.message, /^URI: https:\/\/polysium\.app$/m);
+    const signature = await account.signMessage({ message: issued.message });
+    const phished = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: {
+          ...CSRF,
+          "x-forwarded-host": "polysium.app",
+          "x-forwarded-proto": "https",
+          origin: "https://phish.example",
+        },
+        cookie: preCookie(issuedRes),
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.notEqual(phished.status, 200);
+    const missingOrigin = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: {
+          ...CSRF,
+          "x-forwarded-host": "polysium.app",
+          "x-forwarded-proto": "https",
+          origin: "",
+        },
+        cookie: preCookie(issuedRes),
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.equal(missingOrigin.status, 401);
+    const verified = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: {
+          ...CSRF,
+          "x-forwarded-host": "polysium.app",
+          "x-forwarded-proto": "https",
+          origin: "https://polysium.app",
+        },
+        cookie: preCookie(issuedRes),
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.equal(verified.status, 200);
   });
 
   it("sets an httpOnly session cookie and rejects a replayed nonce", async () => {
@@ -285,6 +360,68 @@ describe("wallet session", () => {
     assert.equal(same.status, 200);
     assert.match(preSessionCookie("abc", 60, true), /Secure/);
     assert.match(preSessionCookie("abc", 60, true), /SameSite=Strict/);
+  });
+
+  it("keeps the nonce when the signature is wrong", async () => {
+    const app = createSocialApp({ repo: createMemoryRepo(), chain });
+    const account = privateKeyToAccount(generatePrivateKey());
+    const issuedRes = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: CSRF,
+        body: { address: account.address },
+      }),
+    );
+    const issued = (await issuedRes.json()) as { message: string };
+    const wrong = await privateKeyToAccount(generatePrivateKey()).signMessage({
+      message: issued.message,
+    });
+    const rejected = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: CSRF,
+        cookie: preCookie(issuedRes),
+        body: { message: issued.message, signature: wrong },
+      }),
+    );
+    assert.equal(rejected.status, 401);
+    const signature = await account.signMessage({ message: issued.message });
+    const verified = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: CSRF,
+        cookie: preCookie(issuedRes),
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.equal(verified.status, 200);
+  });
+
+  it("accepts only one of three parallel verifies", async () => {
+    const app = createSocialApp({ repo: createMemoryRepo(), chain });
+    const account = privateKeyToAccount(generatePrivateKey());
+    const issuedRes = await app.handle(
+      call("/api/social/auth/nonce", {
+        method: "POST",
+        headers: CSRF,
+        body: { address: account.address },
+      }),
+    );
+    const issued = (await issuedRes.json()) as { message: string };
+    const signature = await account.signMessage({ message: issued.message });
+    const request = call("/api/social/auth/verify", {
+      method: "POST",
+      headers: CSRF,
+      cookie: preCookie(issuedRes),
+      body: { message: issued.message, signature },
+    });
+    const results = await Promise.all([
+      app.handle(request.clone()),
+      app.handle(request.clone()),
+      app.handle(request.clone()),
+    ]);
+    assert.equal(results.filter((response) => response.status === 200).length, 1);
+    assert.equal(results.filter((response) => response.status === 401).length, 2);
   });
 
   it("rejects a sign-in message bound to a different host", () => {
