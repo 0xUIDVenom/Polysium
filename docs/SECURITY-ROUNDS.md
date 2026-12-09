@@ -44,7 +44,7 @@ The two pools must stay inside the owner-set disagreement band and must move the
 
 The first feed is set immediately. `setSource`, a later `setFeed`, `setEnabled`, and cap increases wait 24 hours and emit `ActionQueued` and `ActionExecuted`. The round stores the source and the feed bytes at the first bet. Ownership transfer is two-step. Pause is immediate and makes `settle` refund.
 
-Launch caps are hard-coded at $2 per wallet and $8 global. A one-pool 60-second push cost about $13 in fees, so the whole pot stays under that cost. A Ramses-only push of about $10,600 of WHYPE for 60 seconds moves that pool's average by about 20 bps and leaves the other pool unchanged, so the round refunds.
+Launch caps are $2 per wallet and $8 per round. A later increase waits 24 hours and cannot pass $20 per wallet or $100 per round. The safe level depends on DEX TWAP liquidity, not on the house pool. A settled round pays the fee, 3% at launch and never more than 5%, into `FeeReserve`. Refunds pay no fee. Swap fees deposit into the same reserve. A donated bonus pays at most $2 into a round, and only when both sides bet at least $1. The remainder stays for a later round. An open round can be refunded 24 hours after its end. Queued actions can be cancelled and expire 7 days after they are ready. A Ramses-only push of about $10,600 of WHYPE for 60 seconds moves that pool's average by about 20 bps and leaves the other pool unchanged, so the round refunds.
 
 ## KNTQ is not listed
 

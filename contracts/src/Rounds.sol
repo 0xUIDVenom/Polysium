@@ -16,10 +16,22 @@ contract Rounds is Ownable2Step {
     uint32 public constant MIN_WINDOW = 5 minutes;
     uint32 public constant MAX_WINDOW = 10 minutes;
     uint256 public constant MAX_KEEPER = 50_000;
-    /// @notice Launch ceiling for HYPE. A one-pool 60s push cost about $13 in fees (H-01).
-    /// A $2 wallet cap and an $8 global cap keep the whole pot under that cost.
-    uint256 public constant LAUNCH_MAX_WALLET = 2_000_000;
-    uint256 public constant LAUNCH_MAX_GLOBAL = 8_000_000;
+    uint32 public constant GRACE = 7 days;
+    uint32 public constant STALE = 24 hours;
+    /// @notice Bonus paid into one round. The rest stays for a later round.
+    uint256 public constant MAX_BONUS = 2_000_000;
+    /// @notice Both sides must each hold at least this much before any bonus is paid.
+    uint256 public constant MIN_BET = 1_000_000;
+    /// @notice Launch size. Raising a cap waits 24 hours and does not need a new deploy.
+    /// @dev The safe cap depends on DEX TWAP liquidity, not on the house pool.
+    uint256 public constant LAUNCH_WALLET = 2_000_000;
+    uint256 public constant LAUNCH_ROUND = 8_000_000;
+    /// @notice Immutable ceiling. $20 per wallet and $100 per round.
+    uint256 public constant HARD_MAX_WALLET = 20_000_000;
+    uint256 public constant HARD_MAX_ROUND = 100_000_000;
+    /// @notice 3% at launch. The timelock can move it. It cannot pass 5%.
+    uint16 public constant MAX_FEE_BPS = 500;
+    uint16 public feeBps = 300;
     uint8 public constant OPEN = 0;
     uint8 public constant UP = 1;
     uint8 public constant DOWN = 2;
@@ -56,11 +68,13 @@ contract Rounds is Ownable2Step {
 
     struct Pending {
         uint64 readyAt;
+        bytes32 tag;
         bytes payload;
         bool exists;
     }
 
     IQuoteRounds public immutable usdc;
+    address public immutable reserve;
     bool public globalPause;
 
     mapping(bytes32 => Asset) public assets;
@@ -81,6 +95,8 @@ contract Rounds is Ownable2Step {
     event Donated(bytes32 indexed id, address indexed from, uint256 amount);
     event ActionQueued(bytes32 indexed id, bytes32 indexed tag, uint64 readyAt);
     event ActionExecuted(bytes32 indexed id, bytes32 indexed tag);
+    event ActionCancelled(bytes32 indexed id, bytes32 indexed tag);
+    event FeePaid(bytes32 indexed id, uint64 lock, uint256 amount);
 
     error UnknownAsset();
     error Paused();
@@ -98,6 +114,7 @@ contract Rounds is Ownable2Step {
 
     bytes32 internal constant TAG_SOURCE = keccak256("setSource");
     bytes32 internal constant TAG_CAPS = keccak256("setCaps");
+    bytes32 internal constant TAG_FEE = keccak256("setFee");
 
     modifier nonReentrant() {
         if (_lockGuard != 1) revert Reentrancy();
@@ -106,9 +123,10 @@ contract Rounds is Ownable2Step {
         _lockGuard = 1;
     }
 
-    constructor(address usdc_) {
-        if (usdc_ == address(0)) revert BadAmount();
+    constructor(address usdc_, address reserve_) {
+        if (usdc_ == address(0) || reserve_ == address(0)) revert BadAmount();
         usdc = IQuoteRounds(usdc_);
+        reserve = reserve_;
     }
 
     function setGlobalPause(bool next) external onlyOwner {
@@ -126,7 +144,7 @@ contract Rounds is Ownable2Step {
     ) external onlyOwner {
         if (assets[id].exists || source == address(0) || minMoveBps == 0 || minMoveBps > 100) revert BadAmount();
         if (window < MIN_WINDOW || window > MAX_WINDOW) revert BadWindow();
-        _checkCaps(walletCap, globalCap);
+        _checkLaunch(walletCap, globalCap);
         assets[id] = Asset({
             symbol: symbol,
             source: source,
@@ -145,8 +163,7 @@ contract Rounds is Ownable2Step {
     function queueSetSource(bytes32 id, address source) external onlyOwner {
         if (!assets[id].exists || source == address(0)) revert BadAmount();
         bytes32 op = keccak256(abi.encode(TAG_SOURCE, id));
-        _pending[op] = Pending(uint64(block.timestamp + DELAY), abi.encode(source), true);
-        emit ActionQueued(op, TAG_SOURCE, uint64(block.timestamp + DELAY));
+        _queue(op, TAG_SOURCE, abi.encode(source));
     }
 
     function executeSetSource(bytes32 id) external {
@@ -156,11 +173,12 @@ contract Rounds is Ownable2Step {
         assets[id].source = source;
     }
 
-    /// @notice Increases wait 24 hours. Decreases apply now. Neither may pass the launch ceiling.
+    /// @notice Decreases apply now. An increase waits 24 hours and stops at the hard ceiling.
+    /// @dev The safe level is the DEX TWAP liquidity, not the house pool.
     function setCaps(bytes32 id, uint256 walletCap, uint256 globalCap) external onlyOwner {
         Asset storage asset = assets[id];
         if (!asset.exists) revert UnknownAsset();
-        _checkCaps(walletCap, globalCap);
+        _checkHard(walletCap, globalCap);
         if (walletCap > asset.walletCap || globalCap > asset.globalCap) revert Timelocked();
         asset.walletCap = walletCap;
         asset.globalCap = globalCap;
@@ -169,20 +187,44 @@ contract Rounds is Ownable2Step {
     function queueSetCaps(bytes32 id, uint256 walletCap, uint256 globalCap) external onlyOwner {
         Asset storage asset = assets[id];
         if (!asset.exists) revert UnknownAsset();
-        _checkCaps(walletCap, globalCap);
+        _checkHard(walletCap, globalCap);
         if (walletCap <= asset.walletCap && globalCap <= asset.globalCap) revert BadAmount();
         bytes32 op = keccak256(abi.encode(TAG_CAPS, id));
-        _pending[op] = Pending(uint64(block.timestamp + DELAY), abi.encode(walletCap, globalCap), true);
-        emit ActionQueued(op, TAG_CAPS, uint64(block.timestamp + DELAY));
+        _queue(op, TAG_CAPS, abi.encode(walletCap, globalCap));
     }
 
     function executeSetCaps(bytes32 id) external {
         bytes32 op = keccak256(abi.encode(TAG_CAPS, id));
         Pending memory pending = _take(op, TAG_CAPS);
         (uint256 walletCap, uint256 globalCap) = abi.decode(pending.payload, (uint256, uint256));
-        _checkCaps(walletCap, globalCap);
+        _checkHard(walletCap, globalCap);
         assets[id].walletCap = walletCap;
         assets[id].globalCap = globalCap;
+    }
+
+    function pendingCaps(bytes32 id) external view returns (uint64 readyAt, uint256 walletCap, uint256 globalCap, bool pending) {
+        Pending memory item = _pending[keccak256(abi.encode(TAG_CAPS, id))];
+        if (!item.exists) return (0, 0, 0, false);
+        (walletCap, globalCap) = abi.decode(item.payload, (uint256, uint256));
+        return (item.readyAt, walletCap, globalCap, true);
+    }
+
+    function queueSetFee(uint16 next) external onlyOwner {
+        if (next > MAX_FEE_BPS) revert BadAmount();
+        _queue(TAG_FEE, TAG_FEE, abi.encode(next));
+    }
+
+    function executeSetFee() external {
+        uint16 next = abi.decode(_take(TAG_FEE, TAG_FEE).payload, (uint16));
+        if (next > MAX_FEE_BPS) revert BadAmount();
+        feeBps = next;
+    }
+
+    function cancel(bytes32 op) external onlyOwner {
+        Pending memory item = _pending[op];
+        if (!item.exists) revert Timelocked();
+        delete _pending[op];
+        emit ActionCancelled(op, item.tag);
     }
 
     function setAssetPause(bytes32 id, bool next) external onlyOwner {
@@ -264,12 +306,8 @@ contract Rounds is Ownable2Step {
         Round storage round = rounds[id][lock];
         if (!round.exists || round.status != OPEN) revert AlreadySettled();
         bool paused = globalPause || asset.paused;
-        if (round.up == 0 || round.down == 0) {
-            if (!paused && block.timestamp < lock) revert TooEarly();
-            _refund(id, lock);
-            return;
-        }
-        if (paused) {
+        if (round.up == 0 || round.down == 0 || paused) {
+            if (block.timestamp < lock) revert TooEarly();
             _refund(id, lock);
             return;
         }
@@ -287,15 +325,36 @@ contract Rounds is Ownable2Step {
             _refund(id, lock);
             return;
         }
-        uint256 pot = round.up + round.down + asset.bonus;
-        asset.bonus = 0;
-        uint256 reward = pot / 100;
+        uint256 bonusUsed;
+        if (round.up >= MIN_BET && round.down >= MIN_BET && asset.bonus != 0) {
+            bonusUsed = asset.bonus > MAX_BONUS ? MAX_BONUS : asset.bonus;
+            asset.bonus -= bonusUsed;
+        }
+        uint256 pot = round.up + round.down + bonusUsed;
+        uint256 fee = (pot * feeBps) / 10_000;
+        uint256 remaining = pot - fee;
+        uint256 reward = remaining / 100;
         if (reward > MAX_KEEPER) reward = MAX_KEEPER;
-        if (reward > 0) pot -= reward;
-        round.payoutPot = pot;
+        if (reward > 0) remaining -= reward;
+        round.payoutPot = remaining;
         round.status = outcome;
         emit Settled(id, lock, outcome, round.endPrice, reward);
+        if (fee > 0) {
+            emit FeePaid(id, lock, fee);
+            if (!usdc.transfer(reserve, fee)) revert BadAmount();
+        }
         if (reward > 0 && !usdc.transfer(msg.sender, reward)) revert BadAmount();
+    }
+
+    /// @notice Anyone can refund a round that is still open 24 hours after its end. No fee is charged.
+    function refundStale(bytes32 id, uint64 lock) external nonReentrant {
+        Asset storage asset = assets[id];
+        if (!asset.exists) revert UnknownAsset();
+        Round storage round = rounds[id][lock];
+        if (!round.exists || round.status != OPEN) revert AlreadySettled();
+        uint256 end = uint256(lock) + uint256(asset.window) * 2;
+        if (block.timestamp < end + STALE) revert TooEarly();
+        _refund(id, lock);
     }
 
     function claim(bytes32 id, uint64 lock) external nonReentrant {
@@ -365,17 +424,26 @@ contract Rounds is Ownable2Step {
         }
     }
 
+    function _queue(bytes32 op, bytes32 tag, bytes memory payload) internal {
+        _pending[op] = Pending(uint64(block.timestamp + DELAY), tag, payload, true);
+        emit ActionQueued(op, tag, uint64(block.timestamp + DELAY));
+    }
+
     function _take(bytes32 op, bytes32 tag) internal returns (Pending memory pending) {
         pending = _pending[op];
         if (!pending.exists || block.timestamp < pending.readyAt) revert Timelocked();
+        if (block.timestamp > uint256(pending.readyAt) + GRACE) revert Timelocked();
         delete _pending[op];
         emit ActionExecuted(op, tag);
     }
 
-    function _checkCaps(uint256 walletCap, uint256 globalCap) internal pure {
-        if (walletCap == 0 || walletCap > LAUNCH_MAX_WALLET || globalCap < walletCap || globalCap > LAUNCH_MAX_GLOBAL) {
-            revert CapExceeded();
-        }
+    function _checkLaunch(uint256 walletCap, uint256 globalCap) internal pure {
+        if (walletCap == 0 || walletCap > LAUNCH_WALLET || globalCap < walletCap || globalCap > LAUNCH_ROUND) revert CapExceeded();
+    }
+
+    /// @dev The safe cap depends on DEX TWAP liquidity, not on the house pool.
+    function _checkHard(uint256 walletCap, uint256 globalCap) internal pure {
+        if (walletCap == 0 || walletCap > HARD_MAX_WALLET || globalCap < walletCap || globalCap > HARD_MAX_ROUND) revert CapExceeded();
     }
 
     function _nextLock(uint32 window) internal view returns (uint64) {

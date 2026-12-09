@@ -9,6 +9,7 @@ contract SignedPriceSource is IPriceSource, Ownable2Step {
     uint256 public constant MAX_SIGNERS = 16;
     uint32 public constant MAX_AGE = 30 minutes;
     uint32 public constant DELAY = 24 hours;
+    uint32 public constant GRACE = 7 days;
     uint8 public constant KIND = 2;
 
     bool public enabled;
@@ -19,30 +20,42 @@ contract SignedPriceSource is IPriceSource, Ownable2Step {
 
     struct Pending {
         uint64 readyAt;
-        bool enabledNext;
+        bytes32 tag;
+        bytes payload;
         bool exists;
     }
 
-    Pending private _enable;
+    mapping(bytes32 => Pending) private _pending;
 
     event SignerSet(address indexed signer, bool allowed);
     event ThresholdSet(uint8 threshold);
     event EnabledSet(bool enabled);
     event ActionQueued(bytes32 indexed id, bytes32 indexed tag, uint64 readyAt);
     event ActionExecuted(bytes32 indexed id, bytes32 indexed tag);
+    event ActionCancelled(bytes32 indexed id, bytes32 indexed tag);
 
     error BadSigner();
     error Timelocked();
 
     bytes32 internal constant TAG_ENABLE = keccak256("setEnabled");
+    bytes32 internal constant TAG_SIGNER = keccak256("setSigner");
+    bytes32 internal constant TAG_THRESHOLD = keccak256("setThreshold");
+    bytes32 internal constant TAG_AGE = keccak256("setMaxAge");
     bytes32 internal constant ENABLE_ID = keccak256("setEnabled");
 
     function kind() external pure returns (uint8) {
         return KIND;
     }
 
-    function setSigner(address signer, bool allowed) external onlyOwner {
+    function queueSetSigner(address signer, bool allowed) external onlyOwner {
         if (signer == address(0) || allowed == isSigner[signer]) revert BadSigner();
+        if (allowed && signers.length == MAX_SIGNERS) revert BadSigner();
+        _queue(keccak256(abi.encode(TAG_SIGNER, signer)), TAG_SIGNER, abi.encode(signer, allowed));
+    }
+
+    function executeSetSigner(address signer) external {
+        (address who, bool allowed) = abi.decode(_take(keccak256(abi.encode(TAG_SIGNER, signer)), TAG_SIGNER).payload, (address, bool));
+        if (who != signer || allowed == isSigner[signer]) revert BadSigner();
         if (allowed) {
             if (signers.length == MAX_SIGNERS) revert BadSigner();
             isSigner[signer] = true;
@@ -62,30 +75,58 @@ contract SignedPriceSource is IPriceSource, Ownable2Step {
         emit SignerSet(signer, allowed);
     }
 
-    function setThreshold(uint8 next) external onlyOwner {
+    function queueSetThreshold(uint8 next) external onlyOwner {
+        if (next == 0) revert BadSigner();
+        _queue(TAG_THRESHOLD, TAG_THRESHOLD, abi.encode(next));
+    }
+
+    function executeSetThreshold() external {
+        uint8 next = abi.decode(_take(TAG_THRESHOLD, TAG_THRESHOLD).payload, (uint8));
         if (next == 0 || (enabled && signers.length < next)) revert BadSigner();
         threshold = next;
         emit ThresholdSet(next);
     }
 
-    function setMaxAge(uint32 next) external onlyOwner {
+    function queueSetMaxAge(uint32 next) external onlyOwner {
+        if (next == 0 || next > MAX_AGE) revert BadSigner();
+        _queue(TAG_AGE, TAG_AGE, abi.encode(next));
+    }
+
+    function executeSetMaxAge() external {
+        uint32 next = abi.decode(_take(TAG_AGE, TAG_AGE).payload, (uint32));
         if (next == 0 || next > MAX_AGE) revert BadSigner();
         maxAge = next;
     }
 
     function queueSetEnabled(bool next) external onlyOwner {
-        _enable = Pending(uint64(block.timestamp + DELAY), next, true);
-        emit ActionQueued(ENABLE_ID, TAG_ENABLE, uint64(block.timestamp + DELAY));
+        _queue(ENABLE_ID, TAG_ENABLE, abi.encode(next));
     }
 
     function executeSetEnabled() external {
-        if (!_enable.exists || block.timestamp < _enable.readyAt) revert Timelocked();
-        bool next = _enable.enabledNext;
-        delete _enable;
+        bool next = abi.decode(_take(ENABLE_ID, TAG_ENABLE).payload, (bool));
         if (next && (threshold == 0 || signers.length < threshold)) revert BadSigner();
         enabled = next;
-        emit ActionExecuted(ENABLE_ID, TAG_ENABLE);
         emit EnabledSet(next);
+    }
+
+    function cancel(bytes32 id) external onlyOwner {
+        Pending memory item = _pending[id];
+        if (!item.exists) revert Timelocked();
+        delete _pending[id];
+        emit ActionCancelled(id, item.tag);
+    }
+
+    function _queue(bytes32 id, bytes32 tag, bytes memory payload) internal {
+        _pending[id] = Pending(uint64(block.timestamp + DELAY), tag, payload, true);
+        emit ActionQueued(id, tag, uint64(block.timestamp + DELAY));
+    }
+
+    function _take(bytes32 id, bytes32 tag) internal returns (Pending memory pending) {
+        pending = _pending[id];
+        if (!pending.exists || block.timestamp < pending.readyAt) revert Timelocked();
+        if (block.timestamp > uint256(pending.readyAt) + GRACE) revert Timelocked();
+        delete _pending[id];
+        emit ActionExecuted(id, tag);
     }
 
     function signerCount() external view returns (uint256) {
@@ -105,27 +146,30 @@ contract SignedPriceSource is IPriceSource, Ownable2Step {
         (bool enabled_, uint8 threshold_, uint32 maxAge_, address[] memory who) =
             abi.decode(params, (bool, uint8, uint32, address[]));
         if (!enabled_ || threshold_ == 0 || data.length == 0) return (PriceStatus.RETRY, 0, 0);
-        (uint256 startPrice, bytes[] memory startSigs, uint256 endPrice, bytes[] memory endSigs) =
-            abi.decode(data, (uint256, bytes[], uint256, bytes[]));
+        (uint256 startPrice, uint32 startStamp, bytes[] memory startSigs, uint256 endPrice, uint32 endStamp, bytes[] memory endSigs) =
+            abi.decode(data, (uint256, uint32, bytes[], uint256, uint32, bytes[]));
         if (startPrice == 0 || endPrice == 0) return (PriceStatus.RETRY, 0, 0);
-        uint32 startStamp = lock + window;
-        uint32 endStamp = lock + window * 2;
-        if (!_signed(who, threshold_, maxAge_, assetId, startPrice, startStamp, startSigs)) return (PriceStatus.RETRY, 0, 0);
-        if (!_signed(who, threshold_, maxAge_, assetId, endPrice, endStamp, endSigs)) return (PriceStatus.RETRY, 0, 0);
+        if (!_fresh(startStamp, lock + window, maxAge_) || !_fresh(endStamp, lock + window * 2, maxAge_)) return (PriceStatus.RETRY, 0, 0);
+        if (!_signed(who, threshold_, assetId, startPrice, startStamp, startSigs)) return (PriceStatus.RETRY, 0, 0);
+        if (!_signed(who, threshold_, assetId, endPrice, endStamp, endSigs)) return (PriceStatus.RETRY, 0, 0);
         return (PriceStatus.OK, startPrice, endPrice);
+    }
+
+    /// @dev The signature is fresh against its own timestamp and the round's price time, not against now.
+    function _fresh(uint32 signedAt, uint32 priceTime, uint32 maxAge_) internal pure returns (bool) {
+        if (signedAt == 0 || signedAt > priceTime) return false;
+        return priceTime - signedAt <= maxAge_;
     }
 
     function _signed(
         address[] memory who,
         uint8 threshold_,
-        uint32 maxAge_,
         bytes32 assetId,
         uint256 price,
         uint32 stamp,
         bytes[] memory signatures
     ) internal view returns (bool) {
         if (signatures.length < threshold_) return false;
-        if (block.timestamp < stamp || block.timestamp - stamp > maxAge_) return false;
         bytes32 digest = keccak256(
             abi.encodePacked(
                 "\x19Ethereum Signed Message:\n32",

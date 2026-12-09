@@ -18,6 +18,7 @@ interface IClPool {
 /// liquidity over either measured window makes the quote a refund. Spot liquidity is not read.
 contract ClTwapSource is IPriceSource, Ownable2Step {
     uint32 public constant DELAY = 24 hours;
+    uint32 public constant GRACE = 7 days;
     uint16 public constant MAX_DEVIATION_BPS = 200;
     uint8 public constant KIND = 1;
 
@@ -35,6 +36,7 @@ contract ClTwapSource is IPriceSource, Ownable2Step {
 
     struct Pending {
         uint64 readyAt;
+        bytes32 tag;
         bytes payload;
         bool exists;
     }
@@ -45,6 +47,7 @@ contract ClTwapSource is IPriceSource, Ownable2Step {
     event FeedSet(bytes32 indexed assetId, address poolA, address poolB, uint16 maxDeviationBps, uint16 minMoveBps);
     event ActionQueued(bytes32 indexed id, bytes32 indexed tag, uint64 readyAt);
     event ActionExecuted(bytes32 indexed id, bytes32 indexed tag);
+    event ActionCancelled(bytes32 indexed id, bytes32 indexed tag);
 
     error BadFeed();
     error Timelocked();
@@ -87,7 +90,7 @@ contract ClTwapSource is IPriceSource, Ownable2Step {
         if (!feeds[assetId].exists) revert BadFeed();
         Feed memory feed = _check(poolA, poolB, tokenIsToken1, tokenDecimals, quoteDecimals, maxDeviationBps, minMoveBps, minLiquidity);
         bytes32 id = keccak256(abi.encode(TAG_FEED, assetId));
-        _pending[id] = Pending(uint64(block.timestamp + DELAY), abi.encode(feed), true);
+        _pending[id] = Pending(uint64(block.timestamp + DELAY), TAG_FEED, abi.encode(feed), true);
         emit ActionQueued(id, TAG_FEED, uint64(block.timestamp + DELAY));
     }
 
@@ -95,11 +98,19 @@ contract ClTwapSource is IPriceSource, Ownable2Step {
         bytes32 id = keccak256(abi.encode(TAG_FEED, assetId));
         Pending memory pending = _pending[id];
         if (!pending.exists || block.timestamp < pending.readyAt) revert Timelocked();
+        if (block.timestamp > uint256(pending.readyAt) + GRACE) revert Timelocked();
         delete _pending[id];
         Feed memory feed = abi.decode(pending.payload, (Feed));
         feeds[assetId] = feed;
         emit ActionExecuted(id, TAG_FEED);
         emit FeedSet(assetId, feed.poolA, feed.poolB, feed.maxDeviationBps, feed.minMoveBps);
+    }
+
+    function cancel(bytes32 id) external onlyOwner {
+        Pending memory item = _pending[id];
+        if (!item.exists) revert Timelocked();
+        delete _pending[id];
+        emit ActionCancelled(id, item.tag);
     }
 
     function snapshot(bytes32 assetId) external view returns (bytes memory) {
