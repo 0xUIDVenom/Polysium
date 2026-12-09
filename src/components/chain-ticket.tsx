@@ -12,17 +12,21 @@ import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
 import {
   DEFAULT_SWAP_FEE_BPS,
   HELPER_STORE,
+  SPOT_HYPE,
   SWAP_POOL_ID,
   SWAP_ROUTER,
   SWAP_QUOTER,
   SWAP_USDC,
   feeOf,
   grossForInvestment,
+  hypeSlippageWarns,
+  impactWarns,
   maxHypeIn,
   poolKey,
+  priceImpactBps,
   quoterAbi,
   readStoredAddress,
-  swapAndBuyAbi,
+  hypeSwapAbi,
 } from "@/lib/swap-route";
 
 const chips = [1, 5, 10, 100];
@@ -66,8 +70,10 @@ export function ChainTicket({
   const [amount, setAmount] = useState("10");
   const [tab, setTab] = useState<"buy" | "sell">("buy");
   const [slippage, setSlippage] = useState("3");
+  const [hypeSlippage, setHypeSlippage] = useState("0.5");
   const [busy, setBusy] = useState(false);
   const [savedHelper, setSavedHelper] = useState<`0x${string}` | "">("");
+  const [awaitingBuy, setAwaitingBuy] = useState(false);
   const binary = market.outcomes.length === 2;
   const outcome = market.outcomes.find((o) => o.id === outcomeId) ?? market.outcomes[0];
   const index = Math.max(0, market.outcomes.findIndex((o) => o.id === outcome?.id));
@@ -102,6 +108,9 @@ export function ChainTicket({
   useEffect(() => {
     setSavedHelper(readStoredAddress(HELPER_STORE));
   }, []);
+  useEffect(() => {
+    setAwaitingBuy(false);
+  }, [amount, outcome?.id]);
   const helperAddress = swapHelperAddress || savedHelper;
   const routeLive = activeChain.id === 99901 && quoteAddress.toLowerCase() === SWAP_USDC.toLowerCase();
   const native = useBalance({
@@ -111,7 +120,7 @@ export function ChainTicket({
   });
   const feeRead = useReadContract({
     address: helperAddress || undefined,
-    abi: swapAndBuyAbi,
+    abi: hypeSwapAbi,
     functionName: "feeBps",
     query: { enabled: Boolean(helperAddress && routeLive) },
   });
@@ -133,18 +142,35 @@ export function ChainTicket({
     ],
     query: { enabled: Boolean(swapWanted && gross != null && gross > 0n && gross <= (1n << 128n) - 1n) },
   });
+  const spotQuote = useReadContract({
+    address: SWAP_QUOTER,
+    abi: quoterAbi,
+    functionName: "quoteExactInputSingle",
+    args: [
+      {
+        poolKey,
+        zeroForOne: true,
+        exactAmount: SPOT_HYPE,
+        hookData: "0x",
+      },
+    ],
+    query: { enabled: Boolean(swapWanted) },
+  });
 
   const held = outcome?.shares ?? 0n;
   const needsApprove = tab === "buy" && units != null && (allowance.data == null || allowance.data < units) && !swapWanted;
   const overShares = tab === "sell" && units != null && units > held;
   const quotedHype = hypeQuote.data == null ? undefined : (hypeQuote.data as readonly bigint[])[0];
-  const hypeMax = quotedHype != null ? maxHypeIn(quotedHype, slippage) : undefined;
+  const spotOut = spotQuote.data == null ? undefined : (spotQuote.data as readonly bigint[])[0];
+  const hypeMax = quotedHype != null ? maxHypeIn(quotedHype, hypeSlippage) : undefined;
+  const impact = quotedHype != null && gross != null && spotOut != null ? priceImpactBps(SPOT_HYPE, spotOut, quotedHype, gross) : null;
+  const impactHigh = impact != null && impactWarns(impact);
+  const hypeSlipHigh = hypeSlippageWarns(hypeSlippage);
   const hypeBalance = native.data?.value;
   const enoughHype = hypeMax != null && hypeBalance != null && hypeBalance >= hypeMax;
-  const sharesQuoted = tab === "buy" && typeof quoted.data === "bigint" ? quoted.data : undefined;
-  const minShares = sharesQuoted != null ? minAfterSlippage(sharesQuoted, slippage) : undefined;
+  const stepTwo = awaitingBuy && !overBalance && parsed.ok;
   const canSwap = Boolean(
-    swapWanted && helperAddress && enoughHype && gross != null && minShares != null && !hypeQuote.isError,
+    swapWanted && !stepTwo && helperAddress && enoughHype && gross != null && !hypeQuote.isError,
   );
   const amountMessage = !parsed.ok
     ? parsed.message
@@ -176,7 +202,7 @@ export function ChainTicket({
 
   async function send(
     addressTo: `0x${string}`,
-    abi: typeof exchangeAbi | typeof erc20Abi | typeof swapAndBuyAbi,
+    abi: typeof exchangeAbi | typeof erc20Abi | typeof hypeSwapAbi,
     functionName: string,
     args: readonly unknown[],
     value?: bigint,
@@ -223,25 +249,19 @@ export function ChainTicket({
       setConnectOpen(true);
       return;
     }
-    if (!parsed.ok || overShares || (overBalance && !canSwap)) return;
+    if (!parsed.ok || overShares || (overBalance && !canSwap && !stepTwo)) return;
     setBusy(true);
     const pending = toast.loading(
-      canSwap ? "Swapping HYPE and buying" : needsApprove ? "Approving collateral" : tab === "buy" ? "Buying" : "Selling",
+      canSwap ? "Swapping HYPE to USDC" : needsApprove ? "Approving collateral" : tab === "buy" ? "Buying" : "Selling",
     );
     try {
       await ensureChain();
-      if (canSwap && helperAddress && gross != null && minShares != null && hypeMax != null) {
+      if (canSwap && helperAddress && gross != null && hypeMax != null) {
         const deadline = BigInt(Math.floor(Date.now() / 1000) + 10 * 60);
-        const hash = await send(helperAddress, swapAndBuyAbi, "swapAndBuy", [
-          BigInt(market.onchainId!),
-          index,
-          gross,
-          parsed.units,
-          minShares,
-          deadline,
-        ], hypeMax);
+        const hash = await send(helperAddress, hypeSwapAbi, "swap", [gross, deadline], hypeMax);
+        setAwaitingBuy(true);
         await refreshSpend();
-        toastTx(pending, "Swapped HYPE and bought", hash, true);
+        toastTx(pending, "USDC is in your wallet. Approve if needed, then buy.", hash, true);
         return;
       }
       if (tab === "buy" && needsApprove) {
@@ -264,6 +284,7 @@ export function ChainTicket({
           minAfterSlippage(shares, slippage),
         ]);
         await refreshSpend();
+        setAwaitingBuy(false);
         toastTx(pending, "Bought", hash, true);
       } else {
         const row = (await client!.readContract({
@@ -310,10 +331,14 @@ export function ChainTicket({
       : busy
         ? "Confirm in wallet"
         : canSwap
-          ? "Swap HYPE to USDC & buy"
-          : swapWanted && !helperAddress
+          ? "1. Swap HYPE to USDC"
+          : (swapWanted || awaitingBuy) && !helperAddress
             ? "Helper not deployed"
-            : needsApprove
+            : stepTwo && needsApprove
+              ? "2. Approve USDC"
+              : stepTwo
+                ? "2. Buy"
+                : needsApprove
               ? "Approve"
               : tab === "buy"
                 ? "Buy"
@@ -353,14 +378,18 @@ export function ChainTicket({
         {amountMessage ?? `You hold ${formatUnits(held, 6)} · implied ${Math.round(outcome?.price ?? 0)}¢`}
       </p>
       <p className="mt-2 text-right text-xs text-muted">{quoteLine}</p>
-      {swapWanted ? (
+      {swapWanted || awaitingBuy ? (
         <div className="mt-3 rounded-xl border border-line bg-bg p-3 text-xs leading-relaxed text-muted">
-          <p className="font-semibold text-fg">Swap HYPE to USDC & buy</p>
-          <p className="mt-1">Uniswap v4 · native HYPE/USDC · 0.30% · no hook</p>
+          <p className="font-semibold text-fg">Two steps. The buy uses your wallet.</p>
+          <ol className="mt-2 space-y-1">
+            <li className={stepTwo ? "text-faint" : "font-semibold text-fg"}>1. Swap HYPE to USDC</li>
+            <li className={stepTwo ? "font-semibold text-fg" : "text-faint"}>2. Approve if needed, then buy</li>
+          </ol>
+          <p className="mt-2">Uniswap v4 · native HYPE/USDC · 0.30% · no hook</p>
           <p>
             Router {shortAddr(SWAP_ROUTER)} · pool {shortAddr(SWAP_POOL_ID)}
           </p>
-          {quotedHype != null && gross != null && minShares != null && hypeMax != null ? (
+          {quotedHype != null && gross != null && hypeMax != null ? (
             <>
               <p className="mt-2 text-fg">
                 Quote {trimAmount(formatUnits(quotedHype, 18), 6)} HYPE → {trimAmount(formatUnits(gross, 6), 4)} USDC
@@ -370,16 +399,35 @@ export function ChainTicket({
                 the protocol reserve
               </p>
               <p>
-                Minimum received {trimAmount(formatUnits(gross, 6), 4)} USDC · {trimAmount(formatUnits(minShares, 6), 4)}{" "}
-                shares
+                Minimum received {trimAmount(formatUnits(gross - feeOf(gross, feeBps), 6), 4)} USDC in your wallet
               </p>
               <p>You send up to {trimAmount(formatUnits(hypeMax, 18), 6)} HYPE · deadline 10 minutes</p>
+              <p className={impactHigh ? "mt-2 font-semibold text-down" : "mt-2"}>
+                Price impact {impact == null ? "…" : `${(Number(impact) / 100).toFixed(2)}%`}
+                {impactHigh ? ". This pool is about $25–30k deep. Impact above 1% moves the price." : ""}
+              </p>
             </>
           ) : (
             <p className="mt-2">{hypeQuote.isError ? "The pool cannot fill this size." : "Quoting the pool…"}</p>
           )}
+          <label className="mt-3 flex items-center justify-between gap-3">
+            HYPE slippage
+            <span className="inline-flex items-center gap-1">
+              <input
+                aria-label="HYPE slippage percent"
+                inputMode="decimal"
+                value={hypeSlippage}
+                onChange={(event) => setHypeSlippage(event.target.value)}
+                className="h-11 w-16 rounded-lg border border-line bg-bg px-2 text-right text-sm text-fg"
+              />
+              <span>% default 0.5</span>
+            </span>
+          </label>
+          {hypeSlipHigh ? (
+            <p className="mt-2 font-semibold text-down">HYPE slippage above 2% can fill at a much worse price.</p>
+          ) : null}
           {!helperAddress ? (
-            <p className="mt-2">The owner deploys the helper from the admin page before this button can send.</p>
+            <p className="mt-2">The owner deploys HypeSwap from the admin page before this button can send.</p>
           ) : null}
         </div>
       ) : null}
@@ -408,7 +456,7 @@ export function ChainTicket({
         ))}
       </div>
       <button
-        disabled={busy || closed || (isConnected && (Boolean(amountMessage) || (swapWanted && !canSwap)))}
+        disabled={busy || closed || (isConnected && (Boolean(amountMessage) || (swapWanted && !canSwap && !stepTwo)))}
         onClick={() => {
           if (!isConnected) setConnectOpen(true);
           else void submit();
@@ -418,8 +466,8 @@ export function ChainTicket({
         {label}
       </button>
       <p className="mt-3 text-center text-xs text-faint">
-        {swapWanted
-          ? "One transaction swaps HYPE, pays the reserve fee, and buys the outcome."
+        {swapWanted || awaitingBuy
+          ? "Step 1 swaps HYPE into your wallet. Step 2 buys from that wallet."
           : `Approve the exact amount, then click Buy. Gas is HYPE on ${activeChain.name}.`}
       </p>
     </aside>

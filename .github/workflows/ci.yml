@@ -26,5 +26,7 @@ jobs:
           version: v1.10.1
       - run: forge install foundry-rs/forge-std --no-commit
         working-directory: contracts
+      - run: forge install OpenZeppelin/openzeppelin-contracts@v5.4.0 --no-commit
+        working-directory: contracts
       - run: forge test --no-match-test testFork
         working-directory: contracts

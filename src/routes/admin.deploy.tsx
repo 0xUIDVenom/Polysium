@@ -14,7 +14,7 @@ import {
   launchMarkets,
 } from "@/lib/admin-deploy";
 import swapDeploy from "@/lib/swap-deploy.json";
-import { HELPER_STORE, RESERVE_STORE, SWAP_POOL_ID, SWAP_ROUTER } from "@/lib/swap-route";
+import { HELPER_STORE, RESERVE_STORE, SAFE_STORE, SWAP_POOL_ID, SWAP_ROUTER } from "@/lib/swap-route";
 
 export const Route = createFileRoute("/admin/deploy")({
   head: () => ({
@@ -30,7 +30,7 @@ export const Route = createFileRoute("/admin/deploy")({
 const MARKETS = launchMarkets();
 const ABI = exchangeDeployArtifact.abi as Abi;
 const reserveArtifact = swapDeploy.feeReserve as { bytecode: `0x${string}`; abi: Abi };
-const helperArtifact = swapDeploy.swapAndBuy as { bytecode: `0x${string}`; abi: Abi };
+const helperArtifact = swapDeploy.hypeSwap as { bytecode: `0x${string}`; abi: Abi };
 const ZERO = "0x0000000000000000000000000000000000000000";
 const STORE = "polysium.admin-deploy.v1";
 
@@ -121,7 +121,7 @@ function DeployPage() {
   const [copied, setCopied] = useState(false);
   const [feeReserve, setFeeReserve] = useState("");
   const [swapHelper, setSwapHelper] = useState("");
-  const [walletCapLive, setWalletCapLive] = useState<bigint | null>(null);
+  const [safeOwner, setSafeOwner] = useState("");
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
   const ownerOk = same(account, LAUNCH_OWNER);
@@ -143,20 +143,13 @@ function DeployPage() {
       }
       setFeeReserve(localStorage.getItem(RESERVE_STORE) || "");
       setSwapHelper(localStorage.getItem(HELPER_STORE) || "");
+      setSafeOwner(localStorage.getItem(SAFE_STORE) || "");
     } catch {
       /* a bad local value just means the form starts empty */
     }
     void publicClient.getGasPrice().then(setGasPrice).catch(() => setGasPrice(0n));
     void publicClient.getBalance({ address: LAUNCH_OWNER }).then(setHypeBalance).catch(() => setHypeBalance(0n));
   }, []);
-
-  useEffect(() => {
-    if (!exchange) return;
-    void publicClient
-      .readContract({ address: exchange as Address, abi: ABI, functionName: "walletCap" })
-      .then((value) => setWalletCapLive(value as bigint))
-      .catch(() => setWalletCapLive(null));
-  }, [exchange]);
 
   function remember(next: Saved) {
     setExchange(next.exchange);
@@ -319,11 +312,12 @@ function DeployPage() {
   }
 
   async function deployReserve() {
+    if (!/^0x[a-fA-F0-9]{40}$/.test(safeOwner)) return;
     const receipt = await run("Deploy fee reserve", () =>
       wallet().deployContract({
         abi: reserveArtifact.abi,
         bytecode: reserveArtifact.bytecode,
-        args: [LAUNCH_USDC, account as Address],
+        args: [LAUNCH_USDC, safeOwner as Address],
         chain: elysium,
         account: account as Address,
       }),
@@ -335,12 +329,12 @@ function DeployPage() {
   }
 
   async function deployHelper() {
-    if (!exchange || !feeReserve) return;
-    const receipt = await run("Deploy swap helper", () =>
+    if (!feeReserve || !/^0x[a-fA-F0-9]{40}$/.test(safeOwner)) return;
+    const receipt = await run("Deploy HypeSwap", () =>
       wallet().deployContract({
         abi: helperArtifact.abi,
         bytecode: helperArtifact.bytecode,
-        args: [exchange as Address, SWAP_ROUTER, feeReserve as Address],
+        args: [LAUNCH_USDC, SWAP_ROUTER, feeReserve as Address, safeOwner as Address],
         chain: elysium,
         account: account as Address,
       }),
@@ -348,7 +342,7 @@ function DeployPage() {
     if (!receipt?.contractAddress) return;
     setSwapHelper(receipt.contractAddress);
     localStorage.setItem(HELPER_STORE, receipt.contractAddress);
-    setNote(`Swap helper ${receipt.contractAddress}. Put it in swapHelper in the deployment JSON.`);
+    setNote(`HypeSwap ${receipt.contractAddress}. Put it in swapHelper in the deployment JSON.`);
   }
 
   async function refreshChecks() {
@@ -560,29 +554,47 @@ function DeployPage() {
             </div>
           </Step>
 
-          <Step n="7" title="Deploy the HYPE to USDC swap helper">
+          <Step n="7" title="Deploy HypeSwap">
             <p className="text-sm text-muted">
-              Native HYPE swaps through Uniswap v4 router {SWAP_ROUTER}, pool {SWAP_POOL_ID}, the hookless 0.30% HYPE/USDC pool. The helper takes 0.30% (hard cap 1%) and sends all of it to the fee reserve, then buys on the exchange above. You sign both deploys. This page does not hold a key.
+              HypeSwap only swaps. Native HYPE goes through Uniswap v4 router {SWAP_ROUTER}, pool {SWAP_POOL_ID}, the hookless 0.30% HYPE/USDC pool. The contract takes 0.30% (immutable cap 1%) and sends all of it to the fee reserve, then sends the USDC to the trader. The trader buys from their own wallet, so the $10 wallet cap stays on that wallet. You sign both deploys. This page does not hold a key.
             </p>
             <p className="mt-2 text-sm text-muted">
-              The exchange counts the helper as one wallet.{" "}
-              {walletCapLive == null
-                ? "Read walletCap before traders use this path."
-                : walletCapLive === 0n
-                  ? "walletCap is off, so the helper is not capped per market."
-                  : `walletCap is ${dollars(walletCapLive)}. After that much USDC on one market, further swap-and-buys revert.`}
+              The owner must be Cash's Safe. It is the owner from the first block. Fee and reserve changes wait 2 days, then the Safe applies them. A transfer of ownership waits until the new owner accepts.
             </p>
+            <label className="mt-3 block text-sm">
+              <span className="font-semibold text-fg">Cash's Safe</span>
+              <input
+                value={safeOwner}
+                spellCheck={false}
+                onChange={(event) => {
+                  const next = event.target.value.trim();
+                  setSafeOwner(next);
+                  try {
+                    localStorage.setItem(SAFE_STORE, next);
+                  } catch {
+                    /* the field still holds the address for this visit */
+                  }
+                }}
+                className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-[#8B9CFF]"
+              />
+            </label>
+            {account && safeOwner.toLowerCase() === account.toLowerCase() ? (
+              <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be Cash's Safe.</p>
+            ) : null}
             {feeReserve ? <p className="mt-2 break-all text-sm text-fg">Fee reserve {feeReserve}</p> : null}
-            {swapHelper ? <p className="mt-2 break-all text-sm text-fg">Swap helper {swapHelper}</p> : null}
+            {swapHelper ? <p className="mt-2 break-all text-sm text-fg">HypeSwap {swapHelper}</p> : null}
             <div className="mt-3 flex flex-wrap gap-2">
-              <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy)} onClick={() => void deployReserve()}>
+              <Action
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !/^0x[a-fA-F0-9]{40}$/.test(safeOwner)}
+                onClick={() => void deployReserve()}
+              >
                 Deploy fee reserve
               </Action>
               <Action
-                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !exchange || !feeReserve}
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !/^0x[a-fA-F0-9]{40}$/.test(safeOwner)}
                 onClick={() => void deployHelper()}
               >
-                Deploy swap helper
+                Deploy HypeSwap
               </Action>
             </div>
           </Step>

@@ -1,6 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { feeOf, grossForInvestment, maxHypeIn, slippageBps } from "./swap-route.ts";
+import {
+  feeOf,
+  grossForInvestment,
+  hypeSlippageBps,
+  hypeSlippageWarns,
+  impactWarns,
+  maxHypeIn,
+  priceImpactBps,
+} from "./swap-route.ts";
 
 describe("grossForInvestment", () => {
   it("leaves the investment after a 0.30% and a 1% fee", () => {
@@ -18,12 +26,29 @@ describe("grossForInvestment", () => {
   });
 });
 
-describe("maxHypeIn", () => {
-  it("adds the clamped slippage and rounds up", () => {
-    assert.equal(slippageBps("3"), 300n);
-    assert.equal(slippageBps("0.1"), 50n);
-    assert.equal(slippageBps("50"), 1_000n);
-    assert.equal(maxHypeIn(10_000n, "3"), 10_300n);
-    assert.equal(maxHypeIn(1n, "0.5"), 2n);
+describe("hype slippage", () => {
+  it("defaults to 0.5% and warns above 2%", () => {
+    assert.equal(hypeSlippageBps(""), 50n);
+    assert.equal(hypeSlippageBps("0.5"), 50n);
+    assert.equal(hypeSlippageBps("2"), 200n);
+    assert.equal(hypeSlippageBps("3"), 300n);
+    assert.equal(hypeSlippageWarns("2"), false);
+    assert.equal(hypeSlippageWarns("2.1"), true);
+    assert.equal(maxHypeIn(10_000n, "0.5"), 10_050n);
+  });
+});
+
+describe("priceImpactBps", () => {
+  it("warns only above 1%", () => {
+    const spotIn = 1_000n;
+    const spotOut = 100_000n;
+    const execIn = 1_000_000n;
+    const mild = priceImpactBps(spotIn, spotOut, execIn, 99_000_000n);
+    const heavy = priceImpactBps(spotIn, spotOut, execIn, 98_000_000n);
+    assert.equal(mild, 100n);
+    assert.equal(heavy, 200n);
+    assert.equal(impactWarns(mild!), false);
+    assert.equal(impactWarns(heavy!), true);
+    assert.equal(priceImpactBps(0n, 1n, 1n, 1n), null);
   });
 });
