@@ -25,7 +25,10 @@ export const NATIVE_TOKEN = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
 
 /** Requests per IP per window. One deposit dialog polls inside this budget. */
 export const RATE_LIMIT = 45;
+/** Shared cap across every client, so one pool of IPs cannot drain the key. */
+export const GLOBAL_RATE_LIMIT = 300;
 export const RATE_WINDOW_MS = 60_000;
+export const CACHE_MAX = 64;
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const TX_HASH = /^0x[a-fA-F0-9]{64}$/;
@@ -310,12 +313,59 @@ function plan(
 
 export type CacheEntry = { expires: number; body: string };
 
+export type CacheStore = {
+  get(key: string): CacheEntry | undefined;
+  set(key: string, value: CacheEntry): void;
+  delete(key: string): void;
+};
+
+/** Bounded cache. Map insertion order is the LRU order: oldest key is first. */
+export class LruCache implements CacheStore {
+  private readonly map = new Map<string, CacheEntry>();
+  private readonly max: number;
+  constructor(max = CACHE_MAX) {
+    this.max = max;
+  }
+  get size() {
+    return this.map.size;
+  }
+  get(key: string): CacheEntry | undefined {
+    const hit = this.map.get(key);
+    if (!hit) return undefined;
+    this.map.delete(key);
+    this.map.set(key, hit);
+    return hit;
+  }
+  set(key: string, value: CacheEntry) {
+    if (this.map.has(key)) this.map.delete(key);
+    this.map.set(key, value);
+    while (this.map.size > this.max) {
+      const oldest = this.map.keys().next().value;
+      if (oldest === undefined) break;
+      this.map.delete(oldest);
+    }
+  }
+  delete(key: string) {
+    this.map.delete(key);
+  }
+}
+
 export function cacheKey(endpoint: string, search: URLSearchParams): string {
   const keys = [...new Set(search.keys())].sort();
   return `${endpoint}?${keys.map((key) => `${key}=${search.get(key) ?? ""}`).join("&")}`;
 }
 
-export function readCache(key: string, now: number, cache: Map<string, CacheEntry>): string | null {
+/**
+ * Price lookups and the chain list are shared. Firm quotes and status are
+ * taker-bound, so they are never cached.
+ */
+export function cacheableLookup(endpoint: string, search: URLSearchParams): boolean {
+  if (endpoint === "swap-chains") return true;
+  if (endpoint !== "swap-price") return false;
+  return !search.has("taker") && !search.has("recipient");
+}
+
+export function readCache(key: string, now: number, cache: CacheStore): string | null {
   const hit = cache.get(key);
   if (!hit) return null;
   if (hit.expires <= now) {
@@ -325,12 +375,7 @@ export function readCache(key: string, now: number, cache: Map<string, CacheEntr
   return hit.body;
 }
 
-export function writeCache(
-  key: string,
-  expires: number,
-  body: string,
-  cache: Map<string, CacheEntry>,
-): void {
+export function writeCache(key: string, expires: number, body: string, cache: CacheStore): void {
   cache.set(key, { expires, body });
 }
 
@@ -338,6 +383,7 @@ export function takeRateLimit(
   ip: string,
   now: number,
   buckets: Map<string, number[]>,
+  limit = RATE_LIMIT,
 ): { ok: true } | { ok: false; retryAfterSec: number } {
   if (buckets.size > 2_000) {
     for (const [key, stamps] of buckets) {
@@ -346,9 +392,9 @@ export function takeRateLimit(
   }
   const windowStart = now - RATE_WINDOW_MS;
   const prev = (buckets.get(ip) ?? []).filter((stamp) => stamp > windowStart);
-  if (prev.length >= RATE_LIMIT) {
+  if (prev.length >= limit) {
     buckets.set(ip, prev);
-    const retryAfterSec = Math.max(1, Math.ceil((prev[0] + RATE_WINDOW_MS - now) / 1000));
+    const retryAfterSec = Math.max(1, Math.ceil((prev[0]! + RATE_WINDOW_MS - now) / 1000));
     return { ok: false, retryAfterSec };
   }
   prev.push(now);
@@ -356,12 +402,49 @@ export function takeRateLimit(
   return { ok: true };
 }
 
-export function clientIpFromHeaders(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
-  if (/^[0-9a-fA-F:.]{3,64}$/.test(forwarded)) return forwarded;
-  const real = headers.get("x-real-ip")?.trim() ?? "";
-  if (/^[0-9a-fA-F:.]{3,64}$/.test(real)) return real;
+const IP = /^[0-9a-fA-F:.]{3,64}$/;
+
+/**
+ * Vercel overwrites `x-real-ip` with the platform client. `request.ip` is the
+ * same value when the runtime attaches it. `x-forwarded-for` is ignored
+ * because the caller can prepend a spoofed hop.
+ */
+export function clientIp(request: Request): string {
+  const real = request.headers.get("x-real-ip")?.trim() ?? "";
+  if (IP.test(real)) return real;
+  const attached = (request as Request & { ip?: unknown }).ip;
+  if (typeof attached === "string" && IP.test(attached.trim())) return attached.trim();
   return "unknown";
+}
+
+const APP_HOSTS = new Set(["polysium.app", "www.polysium.app", "localhost:8080", "127.0.0.1:8080"]);
+
+/** Browser calls must come from this deployment or the public site. */
+export function originAllowed(request: Request): { ok: true } | { ok: false; error: string } {
+  const origin = request.headers.get("origin");
+  const site = request.headers.get("sec-fetch-site");
+  if (!origin) {
+    if (site === "cross-site" || site === "same-site") {
+      return { ok: false, error: "Cross-site quote requests are refused." };
+    }
+    return { ok: true };
+  }
+  let host = "";
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return { ok: false, error: "Origin is not allowed." };
+    }
+    host = parsed.host;
+  } catch {
+    return { ok: false, error: "Origin is not allowed." };
+  }
+  const forwarded = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "")
+    .split(",")[0]
+    ?.trim();
+  if (forwarded && host === forwarded) return { ok: true };
+  if (APP_HOSTS.has(host)) return { ok: true };
+  return { ok: false, error: "Origin is not allowed." };
 }
 
 /** True when an upstream body echoes the server key. Those responses are dropped. */

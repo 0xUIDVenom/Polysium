@@ -179,17 +179,23 @@ describe("exactApproval", () => {
         transaction: { to: SETTLER, data: "0x1234", gas: "1000", gasPrice: "2", value: "0" },
       },
       "swap",
+      {
+        chainId: 1,
+        address: "0x1111111111111111111111111111111111111111",
+        sellToken: "0x2222222222222222222222222222222222222222",
+        sellDecimals: 6,
+        stablePair: false,
+      },
     );
-    assert.equal(firm.kind, "executable");
-    if (firm.kind !== "executable") return;
-    assert.equal(firm.quote.call.to, SETTLER);
+    assert.equal(firm.kind, "error");
+    if (firm.kind !== "error") return;
+    assert.equal(firm.message, "Quote transaction target is not an official 0x contract.");
     const approval = exactApproval({
-      sellAmount: firm.quote.view.sellAmount,
-      allowance: firm.quote.allowance,
-      allowanceTarget: firm.quote.allowanceTarget,
+      sellAmount: "1000000",
+      allowance: null,
+      allowanceTarget: SETTLER,
     });
     assert.equal(approval.kind, "skip");
-    assert.notEqual(firm.quote.allowanceTarget, firm.quote.call.to);
   });
 
   it("refuses a non-EVM cross-chain transaction instead of inventing one", () => {

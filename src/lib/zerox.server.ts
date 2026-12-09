@@ -4,9 +4,13 @@
  */
 import { env } from "./env.server.ts";
 import {
-  type CacheEntry,
+  type CacheStore,
+  cacheableLookup,
   cacheKey,
-  clientIpFromHeaders,
+  clientIp,
+  GLOBAL_RATE_LIMIT,
+  LruCache,
+  originAllowed,
   readCache,
   responseLeaksSecret,
   takeRateLimit,
@@ -20,14 +24,16 @@ if (typeof window !== "undefined") {
 }
 
 const buckets = new Map<string, number[]>();
-const cache = new Map<string, CacheEntry>();
+const globalBuckets = new Map<string, number[]>();
+const cache = new LruCache();
 
 export type ZeroExDeps = {
   fetchImpl?: typeof fetch;
   now?: () => number;
   apiKey?: string;
   buckets?: Map<string, number[]>;
-  cache?: Map<string, CacheEntry>;
+  globalBuckets?: Map<string, number[]>;
+  cache?: CacheStore;
 };
 
 const MISSING_KEY = "ZEROX_API_KEY is not set on the server.";
@@ -39,6 +45,9 @@ export async function proxyZeroEx(request: Request, deps: ZeroExDeps = {}): Prom
       { status: 405, headers: { allow: "GET" } },
     );
   }
+  const allowed = originAllowed(request);
+  if (!allowed.ok) return Response.json({ error: allowed.error }, { status: 403 });
+
   const apiKey = (deps.apiKey !== undefined ? deps.apiKey : env("ZEROX_API_KEY"))?.trim() ?? "";
   if (!apiKey) {
     return Response.json({ error: MISSING_KEY }, { status: 503 });
@@ -51,11 +60,19 @@ export async function proxyZeroEx(request: Request, deps: ZeroExDeps = {}): Prom
     return Response.json({ error: "Bad request URL." }, { status: 400 });
   }
   const now = deps.now ?? Date.now;
-  const limit = takeRateLimit(clientIpFromHeaders(request.headers), now(), deps.buckets ?? buckets);
+  const stamp = now();
+  const limit = takeRateLimit(clientIp(request), stamp, deps.buckets ?? buckets);
   if (!limit.ok) {
     return Response.json(
       { error: "Too many quote requests. Try again shortly." },
       { status: 429, headers: { "retry-after": String(limit.retryAfterSec) } },
+    );
+  }
+  const globalLimit = takeRateLimit("global", stamp, deps.globalBuckets ?? globalBuckets, GLOBAL_RATE_LIMIT);
+  if (!globalLimit.ok) {
+    return Response.json(
+      { error: "The quote service is busy. Try again shortly." },
+      { status: 429, headers: { "retry-after": String(globalLimit.retryAfterSec) } },
     );
   }
 
@@ -63,8 +80,9 @@ export async function proxyZeroEx(request: Request, deps: ZeroExDeps = {}): Prom
   if (!planned.ok) return Response.json({ error: planned.error }, { status: planned.status });
 
   const store = deps.cache ?? cache;
+  const shareable = cacheableLookup(planned.endpoint, planned.search);
   const key = cacheKey(planned.endpoint, planned.search);
-  const hit = readCache(key, now(), store);
+  const hit = shareable ? readCache(key, now(), store) : null;
   if (hit) {
     return new Response(hit, {
       status: 200,
@@ -120,7 +138,7 @@ export async function proxyZeroEx(request: Request, deps: ZeroExDeps = {}): Prom
     );
   }
 
-  if (upstream.status === 200 && text.length < 262_144) {
+  if (shareable && upstream.status === 200 && text.length < 262_144) {
     writeCache(key, now() + planned.ttlMs, text, store);
   }
   return Response.json(parsed, {

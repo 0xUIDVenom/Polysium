@@ -93,7 +93,7 @@ describe("proxyZeroEx", () => {
     let called = 0;
     const limited = await proxyZeroEx(
       new Request("https://polysium.app/api/zerox?endpoint=swap-chains", {
-        headers: { "x-forwarded-for": "203.0.113.8" },
+        headers: { "x-real-ip": "203.0.113.8", "x-forwarded-for": "1.1.1.1" },
       }),
       {
         ...deps(async () => {
@@ -123,5 +123,35 @@ describe("proxyZeroEx", () => {
     assert.equal(response.status, 400);
     const body = (await response.json()) as { error?: string };
     assert.match(body.error ?? "", /99901/);
+  });
+
+  it("refuses a cross-site origin and does not cache a taker-bound quote", async () => {
+    let called = 0;
+    const fetchImpl: typeof fetch = async () => {
+      called += 1;
+      return new Response(JSON.stringify({ liquidityAvailable: false, zid: "0x1" }), { status: 200 });
+    };
+    const cross = await proxyZeroEx(
+      new Request("https://polysium.app/api/zerox?endpoint=swap-chains", {
+        headers: { origin: "https://evil.example", host: "polysium.app" },
+      }),
+      deps(fetchImpl),
+    );
+    assert.equal(cross.status, 403);
+    assert.equal(called, 0);
+
+    const quoteUrl =
+      "https://polysium.app/api/zerox?endpoint=swap-quote&chainId=99901&buyToken=0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65&sellToken=0x2222222222222222222222222222222222222222&sellAmount=1000000&taker=0x1111111111111111111111111111111111111111";
+    const bag = deps(fetchImpl);
+    await proxyZeroEx(new Request(quoteUrl, { headers: { host: "polysium.app" } }), bag);
+    await proxyZeroEx(new Request(quoteUrl, { headers: { host: "polysium.app" } }), bag);
+    assert.equal(called, 2);
+
+    const globals = new Map<string, number[]>([["global", Array.from({ length: 300 }, () => 1_000_000)]]);
+    const busy = await proxyZeroEx(new Request("https://polysium.app/api/zerox?endpoint=swap-chains"), {
+      ...deps(fetchImpl),
+      globalBuckets: globals,
+    });
+    assert.equal(busy.status, 429);
   });
 });

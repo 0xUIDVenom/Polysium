@@ -3,6 +3,8 @@
  * Missing liquidity becomes "unavailable". Amounts are never filled in locally.
  */
 import { formatUnits } from "viem";
+import { isAllowanceHolder, isOfficialEntrypoint } from "./zerox-allowlist.ts";
+import { screenQuote, type ImpactBand } from "./zerox-guard.ts";
 import { ELYSIUM_USDC, NATIVE_TOKEN } from "./zerox-proxy.ts";
 
 const MAX_UINT256 = (1n << 256n) - 1n;
@@ -56,6 +58,16 @@ export type ExecutableQuote = {
   allowance: AllowanceIssue | null;
   allowanceTarget: string | null;
   quoteId: string | null;
+  impactBps: number | null;
+  impact: ImpactBand;
+};
+
+export type QuoteWallet = {
+  chainId: number;
+  address: `0x${string}`;
+  sellToken: `0x${string}`;
+  sellDecimals: number;
+  stablePair: boolean;
 };
 
 export type QuoteRead =
@@ -261,7 +273,12 @@ export function readQuote(status: number, body: unknown, mode: Mode): QuoteRead 
   return mode === "swap" ? swapView(row) : crossView(row);
 }
 
-export function readExecutable(status: number, body: unknown, mode: Mode): QuoteRead {
+export function readExecutable(
+  status: number,
+  body: unknown,
+  mode: Mode,
+  wallet?: QuoteWallet,
+): QuoteRead {
   const preview = readQuote(status, body, mode);
   if (preview.kind !== "quote") return preview;
   const row = record(body);
@@ -279,6 +296,31 @@ export function readExecutable(status: number, body: unknown, mode: Mode): Quote
   }
   if (call === "bad" || !call)
     return { kind: "error", message: "Firm quote did not include an EVM transaction." };
+  if (!isOfficialEntrypoint(call.to)) {
+    return { kind: "error", message: "Quote transaction target is not an official 0x contract." };
+  }
+  if (!wallet) {
+    return { kind: "error", message: "Quote was not checked against a wallet." };
+  }
+  const needsSpender =
+    preview.allowance != null &&
+    UNITS.test(preview.allowance.actual) &&
+    BigInt(preview.allowance.actual) < BigInt(preview.view.sellAmount);
+  const screened = screenQuote({
+    chainId: wallet.chainId,
+    to: call.to,
+    data: call.data,
+    value: call.value,
+    sellToken: wallet.sellToken,
+    sellAmount: BigInt(preview.view.sellAmount),
+    buyAmount: BigInt(preview.view.buyAmount),
+    minBuyAmount: preview.view.minBuyAmount == null ? null : BigInt(preview.view.minBuyAmount),
+    user: wallet.address,
+    mode,
+    stablePair: wallet.stablePair,
+    spender: needsSpender ? preview.allowance?.spender ?? preview.allowanceTarget : null,
+  });
+  if (!screened.ok) return { kind: "error", message: screened.error };
   return {
     kind: "executable",
     quote: {
@@ -287,6 +329,8 @@ export function readExecutable(status: number, body: unknown, mode: Mode): Quote
       allowance: preview.allowance,
       allowanceTarget: preview.allowanceTarget,
       quoteId,
+      impactBps: screened.impactBps,
+      impact: screened.impact,
     },
   };
 }
@@ -316,6 +360,9 @@ export function exactApproval(input: {
     spender.toLowerCase() === "0x0000000000000000000000000000000000000000"
   ) {
     return { kind: "invalid", message: "Quote did not include an allowance spender." };
+  }
+  if (!isAllowanceHolder(spender)) {
+    return { kind: "invalid", message: "Refusing an allowance spender that is not the 0x AllowanceHolder." };
   }
   if (!UNITS.test(input.allowance.actual))
     return { kind: "invalid", message: "Quote allowance balance was not a base-unit amount." };

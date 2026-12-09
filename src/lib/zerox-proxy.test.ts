@@ -10,7 +10,11 @@ import {
   ZEROX_ORIGIN,
   ZEROX_VERSION,
   cacheKey,
-  clientIpFromHeaders,
+  clientIp,
+  originAllowed,
+  cacheableLookup,
+  LruCache,
+  GLOBAL_RATE_LIMIT,
   readCache,
   responseLeaksSecret,
   takeRateLimit,
@@ -300,11 +304,17 @@ describe("rate limit and cache", () => {
     assert.equal(later.ok, true);
   });
 
-  it("reads the client IP from the first forwarded hop", () => {
-    const headers = new Headers({ "x-forwarded-for": "203.0.113.8, 10.0.0.1" });
-    assert.equal(clientIpFromHeaders(headers), "203.0.113.8");
-    assert.equal(clientIpFromHeaders(new Headers({ "x-real-ip": "2001:db8::1" })), "2001:db8::1");
-    assert.equal(clientIpFromHeaders(new Headers({ "x-forwarded-for": "not an ip" })), "unknown");
+  it("uses x-real-ip or request.ip and ignores a spoofed x-forwarded-for", () => {
+    const spoofed = new Request("https://polysium.app/api/zerox", {
+      headers: { "x-forwarded-for": "203.0.113.8, 10.0.0.1", "x-real-ip": "198.51.100.4" },
+    });
+    assert.equal(clientIp(spoofed), "198.51.100.4");
+    const attached = new Request("https://polysium.app/api/zerox", {
+      headers: { "x-forwarded-for": "203.0.113.8" },
+    });
+    Object.assign(attached, { ip: "2001:db8::1" });
+    assert.equal(clientIp(attached), "2001:db8::1");
+    assert.equal(clientIp(new Request("https://polysium.app/api/zerox", { headers: { "x-forwarded-for": "203.0.113.8" } })), "unknown");
   });
 
   it("expires cache entries and never treats the API key as part of the key", () => {
@@ -317,5 +327,31 @@ describe("rate limit and cache", () => {
     assert.equal(readCache(key, 5_000, cache), null);
     assert.equal(responseLeaksSecret('{"note":"super-secret-key"}', "super-secret-key"), true);
     assert.equal(responseLeaksSecret('{"zid":"abc"}', "super-secret-key"), false);
+  });
+
+  it("keeps an LRU of price lookups and drops taker-bound quotes", () => {
+    const cache = new LruCache(2);
+    writeCache("a", 10_000, "1", cache);
+    writeCache("b", 10_000, "2", cache);
+    assert.equal(readCache("a", 1, cache), "1");
+    writeCache("c", 10_000, "3", cache);
+    assert.equal(readCache("b", 1, cache), null);
+    assert.equal(readCache("a", 1, cache), "1");
+    assert.equal(cacheableLookup("swap-chains", new URLSearchParams()), true);
+    assert.equal(cacheableLookup("swap-price", new URLSearchParams({ chainId: "99901" })), true);
+    assert.equal(cacheableLookup("swap-price", new URLSearchParams({ taker: WALLET })), false);
+    assert.equal(cacheableLookup("swap-quote", new URLSearchParams()), false);
+    assert.equal(cacheableLookup("cross-quotes", new URLSearchParams()), false);
+    const buckets = new Map<string, number[]>();
+    for (let i = 0; i < GLOBAL_RATE_LIMIT; i += 1) takeRateLimit("global", 10, buckets, GLOBAL_RATE_LIMIT);
+    assert.equal(takeRateLimit("global", 10, buckets, GLOBAL_RATE_LIMIT).ok, false);
+    const same = originAllowed(
+      new Request("https://polysium.app/api/zerox", { headers: { origin: "https://polysium.app", host: "polysium.app" } }),
+    );
+    assert.equal(same.ok, true);
+    const foreign = originAllowed(
+      new Request("https://polysium.app/api/zerox", { headers: { origin: "https://evil.example", host: "polysium.app" } }),
+    );
+    assert.equal(foreign.ok, false);
   });
 });

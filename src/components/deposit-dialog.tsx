@@ -22,6 +22,7 @@ import {
   type DepositToken,
 } from "@/lib/zerox-chains";
 import { fetchZeroEx } from "@/lib/zerox-client";
+import { impactBand, slippageAllows, stableImpactBps } from "@/lib/zerox-guard";
 import { ELYSIUM_CHAIN_ID, ELYSIUM_USDC, NATIVE_TOKEN } from "@/lib/zerox-proxy";
 import {
   STATUS_LABELS,
@@ -44,7 +45,7 @@ type Panel =
   | { kind: "unavailable" }
   | { kind: "missing-key" }
   | { kind: "error"; message: string }
-  | { kind: "quote"; view: QuoteView };
+  | { kind: "quote"; view: QuoteView; warning?: string };
 
 type Phase =
   | { name: "idle" }
@@ -208,12 +209,13 @@ export function DepositDialog() {
         try {
           const response = await fetchZeroEx(
             mode === "swap" ? "swap-price" : "cross-quotes",
-            quoteParams(source, sell, units, address),
+            quoteParams(source, sell, units, address, false),
             controller.signal,
           );
           if (controller.signal.aborted) return;
           quotedFor.current = requestKey;
-          setPanel(panelFrom(readQuote(response.status, response.body, mode)));
+          const read = readQuote(response.status, response.body, mode);
+          setPanel(read.kind === "quote" ? previewPanel(read.view, sell) : panelFrom(read));
         } catch (err) {
           if (
             controller.signal.aborted ||
@@ -263,9 +265,16 @@ export function DepositDialog() {
     setPhase({ name: "busy", label: "Requesting a firm quote" });
     try {
       const mode = sameChain ? "swap" : "cross";
-      const params = quoteParams(source, sell, parsed.units, address);
+      const params = quoteParams(source, sell, parsed.units, address, true);
+      const wallet = {
+        chainId: source.chainId,
+        address,
+        sellToken: sell.address,
+        sellDecimals: sell.decimals,
+        stablePair: stableSell(sell),
+      };
       let response = await fetchZeroEx(mode === "swap" ? "swap-quote" : "cross-quotes", params);
-      let firm = readExecutable(response.status, response.body, mode);
+      let firm = readExecutable(response.status, response.body, mode, wallet);
       if (firm.kind !== "executable") {
         setPanel(panelFrom(firm));
         setPhase({ name: "idle" });
@@ -279,11 +288,20 @@ export function DepositDialog() {
         });
         return;
       }
+      setPhase({ name: "busy", label: "Checking the quote on chain" });
+      const precheck = await simulateSwap(sourceClient, address, firm.quote.call);
+      if (precheck && !/allowance/i.test(precheck)) {
+        setPhase({ name: "failed", message: `Simulation failed. ${precheck}` });
+        return;
+      }
+      const needsApproval = Boolean(precheck && /allowance/i.test(precheck));
       if (chainId !== source.chainId) {
         setPhase({ name: "busy", label: `Switching to ${source.name}` });
         await switchChainAsync({ chainId: source.chainId });
       }
       const nativeSell = sell.address.toLowerCase() === NATIVE_TOKEN.toLowerCase();
+      let restoreAllowance = 0n;
+      let approvedSpender: `0x${string}` | null = null;
       let approval = nativeSell
         ? ({ kind: "skip" } as const)
         : exactApproval({
@@ -295,8 +313,17 @@ export function DepositDialog() {
         setPhase({ name: "failed", message: approval.message });
         return;
       }
-      if (approval.kind === "approve") {
+      if (needsApproval && nativeSell) {
+        setPhase({ name: "failed", message: `Simulation failed. ${precheck}` });
+        return;
+      }
+      if (needsApproval && approval.kind !== "approve") {
+        setPhase({ name: "failed", message: "Simulation failed. The quote did not name the 0x AllowanceHolder." });
+        return;
+      }
+      if (needsApproval && approval.kind === "approve") {
         const granted = approval;
+        restoreAllowance = BigInt(firm.quote.allowance?.actual ?? "0");
         setPhase({
           name: "busy",
           label: `Approving ${formatBaseUnits(approval.amount.toString(), sell.decimals)} ${sell.label}`,
@@ -313,18 +340,23 @@ export function DepositDialog() {
           setPhase({ name: "failed", message: "The approval reverted.", hash: approveHash });
           return;
         }
+        approvedSpender = granted.spender;
+        const undo = () =>
+          resetExactAllowance(sourceClient, writeContractAsync, source.chainId, sell.address, granted.spender, restoreAllowance);
         response = await fetchZeroEx(mode === "swap" ? "swap-quote" : "cross-quotes", params);
-        firm = readExecutable(response.status, response.body, mode);
+        firm = readExecutable(response.status, response.body, mode, wallet);
         if (firm.kind !== "executable") {
+          await undo();
           setPanel(panelFrom(firm));
-          setPhase({ name: "idle" });
+          setPhase({ name: "failed", message: firm.kind === "error" ? firm.message : "The quote changed after approval. The allowance was reset." });
           return;
         }
         if (firm.quote.view.sellAmount !== parsed.units) {
+          await undo();
           setPanel({ kind: "quote", view: firm.quote.view });
           setPhase({
             name: "failed",
-            message: "The quoted sell amount changed after approval. Review it before signing.",
+            message: "The quoted sell amount changed after approval. The allowance was reset.",
           });
           return;
         }
@@ -340,32 +372,61 @@ export function DepositDialog() {
             approval.spender.toLowerCase() === granted.spender.toLowerCase() &&
             approval.amount <= granted.amount;
           if (!sameSpender) {
+            await undo();
             setPhase({
               name: "failed",
-              message: "The allowance is still short of the quoted amount.",
+              message: "The allowance is still short of the quoted amount. The allowance was reset.",
             });
             return;
           }
         }
         if (approval.kind === "invalid") {
-          setPhase({ name: "failed", message: approval.message });
+          await undo();
+          setPhase({ name: "failed", message: `${approval.message} The allowance was reset.` });
           return;
         }
       }
+      const simulated = await simulateSwap(sourceClient, address, firm.quote.call);
+      if (simulated) {
+        if (approvedSpender) {
+          await resetExactAllowance(
+            sourceClient,
+            writeContractAsync,
+            source.chainId,
+            sell.address,
+            approvedSpender,
+            restoreAllowance,
+          );
+        }
+        setPhase({ name: "failed", message: `Simulation failed. ${simulated}` });
+        return;
+      }
       setPhase({ name: "busy", label: "Sign the swap in your wallet" });
       const call = firm.quote.call;
-      const hash = await sendTransactionAsync({
+      let hash: `0x${string}`;
+      try {
+        hash = await sendTransactionAsync({
         chainId: source.chainId,
         to: call.to,
         data: call.data,
         value: call.value,
         gas: call.gas,
         gasPrice: call.gasPrice,
-      });
+        });
+      } catch (err) {
+        if (approvedSpender) {
+          await resetExactAllowance(sourceClient, writeContractAsync, source.chainId, sell.address, approvedSpender, restoreAllowance);
+        }
+        setPhase({ name: "failed", message: explainTxError(err) });
+        return;
+      }
       setPhase({ name: "busy", label: "Waiting for the origin transaction" });
       const receipt = await sourceClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") {
-        setPhase({ name: "failed", message: "The swap reverted.", hash });
+        if (approvedSpender) {
+          await resetExactAllowance(sourceClient, writeContractAsync, source.chainId, sell.address, approvedSpender, restoreAllowance);
+        }
+        setPhase({ name: "failed", message: "The swap reverted. The allowance was reset.", hash });
         return;
       }
       const links = linksFor(source.chainId, hash, []);
@@ -418,9 +479,13 @@ export function DepositDialog() {
       }
       setPhase({
         name: "failed",
-        message: "The bridge is still pending. Check the source transaction.",
+        message:
+          "The bridge has not reported a fill. The source transaction is below. Check the explorer and the Relay status page. Polysium does not hold these funds.",
         hash,
-        links: linksFor(source.chainId, hash, []),
+        links: [
+          ...linksFor(source.chainId, hash, []),
+          { label: "Relay status", href: `https://relay.link/transaction/${hash}` },
+        ],
       });
     } catch (err) {
       setPhase({ name: "failed", message: explainTxError(err) });
@@ -567,11 +632,83 @@ export function DepositDialog() {
   );
 }
 
+async function simulateSwap(
+  client: NonNullable<ReturnType<typeof usePublicClient>>,
+  account: `0x${string}`,
+  call: { to: `0x${string}`; data: `0x${string}`; value: bigint },
+): Promise<string | null> {
+  try {
+    await client.call({ account, to: call.to, data: call.data, value: call.value });
+    return null;
+  } catch (err) {
+    return explainTxError(err);
+  }
+}
+
+async function resetExactAllowance(
+  client: NonNullable<ReturnType<typeof usePublicClient>>,
+  write: (args: {
+    chainId: number;
+    address: `0x${string}`;
+    abi: typeof erc20Abi;
+    functionName: "approve";
+    args: readonly [`0x${string}`, bigint];
+  }) => Promise<`0x${string}`>,
+  chainId: number,
+  token: `0x${string}`,
+  spender: `0x${string}`,
+  previous: bigint,
+) {
+  const zeroHash = await write({
+    chainId,
+    address: token,
+    abi: erc20Abi,
+    functionName: "approve",
+    args: [spender, 0n],
+  });
+  const zeroReceipt = await client.waitForTransactionReceipt({ hash: zeroHash });
+  if (zeroReceipt.status !== "success" || previous === 0n) return;
+  const restoreHash = await write({
+    chainId,
+    address: token,
+    abi: erc20Abi,
+    functionName: "approve",
+    args: [spender, previous],
+  });
+  await client.waitForTransactionReceipt({ hash: restoreHash });
+}
+
+function stableSell(sell: DepositToken) {
+  const token = sell.address.toLowerCase();
+  return (
+    sell.decimals === 6 &&
+    (sell.id === "usdc" ||
+      token === ELYSIUM_USDC.toLowerCase() ||
+      stableAddresses.some((item) => item.toLowerCase() === token))
+  );
+}
+
+function previewPanel(view: QuoteView, sell: DepositToken): Panel {
+  if (view.minBuyAmount == null) return { kind: "error", message: "Quote did not include minBuyAmount." };
+  if (!slippageAllows(BigInt(view.buyAmount), BigInt(view.minBuyAmount), 100)) {
+    return { kind: "error", message: "Quote minimum is below the 1% slippage you set." };
+  }
+  const bps = stableImpactBps(stableSell(sell), BigInt(view.sellAmount), BigInt(view.buyAmount));
+  const band = bps == null ? "ok" : impactBand(bps);
+  if (band === "block") return { kind: "error", message: "Price impact is above 10%." };
+  return {
+    kind: "quote",
+    view,
+    warning: band === "warn" && bps != null ? `Price impact ${(bps / 100).toFixed(2)}%. Above 3%.` : undefined,
+  };
+}
+
 function quoteParams(
   source: DepositSource,
   sell: DepositToken,
   units: string,
   taker: `0x${string}` | undefined,
+  firm: boolean,
 ): Record<string, string | undefined> {
   if (source.chainId === ELYSIUM_CHAIN_ID) {
     return {
@@ -579,8 +716,8 @@ function quoteParams(
       buyToken: ELYSIUM_USDC,
       sellToken: sell.address,
       sellAmount: units,
-      taker,
-      recipient: taker,
+      taker: firm ? taker : undefined,
+      recipient: firm ? taker : undefined,
       slippageBps: SLIPPAGE_BPS,
     };
   }
@@ -679,9 +816,10 @@ function QuotePanel({
       ) : (
         <p className="mt-1 text-xs text-muted">ETA was not included.</p>
       )}
+      {panel.warning ? <p className="mt-2 text-xs font-semibold text-down">{panel.warning}</p> : null}
       <p className="mt-2 text-xs text-faint">
-        Requested slippage 100 bps. Approval uses the quote&apos;s allowance spender and the quoted
-        sell amount.
+        Requested slippage 100 bps. The wallet only signs a pinned 0x AllowanceHolder, Settler, or
+        BridgeSettler call that pays this address.
       </p>
     </div>
   );
@@ -723,6 +861,7 @@ function linksFor(
   const links: { label: string; href: string }[] = [];
   const originHref = txLink(originChainId, originHash);
   if (originHref) links.push({ label: "Source transaction", href: originHref });
+  links.push({ label: "0x status via Relay", href: `https://relay.link/transaction/${originHash}` });
   for (const tx of transactions) {
     if (!tx.txHash || tx.txHash.toLowerCase() === originHash.toLowerCase()) continue;
     const href = txLink(tx.chainId, tx.txHash);
