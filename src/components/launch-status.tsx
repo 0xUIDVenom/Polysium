@@ -69,7 +69,7 @@ export function TokenCa() {
         className="inline-flex h-7 min-w-0 items-center truncate rounded-full border border-line bg-surface px-2 text-[10px] font-semibold text-faint sm:px-2.5 sm:text-[11px]"
         aria-busy="true"
       >
-        $POLYSIUM
+        $POLYS
       </span>
     );
   }
