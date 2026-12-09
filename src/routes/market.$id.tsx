@@ -10,6 +10,7 @@ import { useCatalog } from "@/lib/catalog";
 import { readPriceHistory } from "@/lib/onchain";
 import { buyTarget } from "@/lib/outcome-side";
 import { MarketSocial } from "@/components/social/market-panel";
+import { LaunchMarks } from "@/components/launch-status";
 
 const ranges = ["1H", "6H", "1D", "1W", "1M", "ALL"] as const;
 
@@ -106,6 +107,7 @@ function MarketBody({ id }: { id: string }) {
     <div className="grid items-start gap-6 lg:grid-cols-12">
       <article className="lg:col-span-8">
         <p className="text-xs text-muted">{market.tag === "KNTQ" ? "KNTQ · Elysium" : `${categoryLabel(market.category)} · ${market.tag}`}</p>
+        <LaunchMarks className="mt-3" />
         <div className="mt-2 flex items-start gap-3">
           <AssetIcon market={market} className="size-10" />
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{market.title}</h1>
@@ -218,6 +220,7 @@ function UpDown({
             <p className="text-xs text-muted">{market.closes}</p>
           </div>
         </div>
+        <LaunchMarks className="mt-3" />
         <div className="mt-4 flex flex-wrap items-end gap-6">
           <div>
             <p className="text-xs text-faint">Price to beat</p>

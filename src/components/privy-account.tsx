@@ -1,6 +1,7 @@
 import { usePrivy } from "@privy-io/react-auth";
 import { useAccount, useDisconnect } from "wagmi";
 import { Link } from "@tanstack/react-router";
+import { ConnectButton } from "@/components/connect-button";
 export function solanaAddress(user: { linkedAccounts: { type: string; address?: string; chainType?: string }[] } | null) {
   const row = user?.linkedAccounts.find((account) => account.type === "wallet" && account.chainType === "solana");
   return row?.address ?? "";
@@ -26,14 +27,7 @@ export function PrivyAccount({
 
   if (!authenticated) {
     return (
-      <div className="flex items-center gap-2">
-        <button
-          onClick={() => login()}
-          className="h-10 rounded-full bg-primary px-4 text-sm font-semibold text-primary-ink"
-        >
-          Log in
-        </button>
-      </div>
+      <ConnectButton onClick={() => login()} />
     );
   }
 
@@ -42,7 +36,7 @@ export function PrivyAccount({
     <div className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="h-10 rounded-lg border border-line px-3 text-sm font-semibold tabular-nums"
+        className="inline-flex h-10 items-center rounded-full border border-line px-3 text-sm font-semibold tabular-nums"
       >
         {shown ? `${shown.slice(0, 6)}…${shown.slice(-4)}` : "Account"}
       </button>

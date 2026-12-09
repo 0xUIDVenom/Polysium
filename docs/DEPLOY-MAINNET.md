@@ -65,7 +65,7 @@ The script writes the addresses to both of these files, and only after a real br
 - `public/deployments/99901.json` (the frontend reads this)
 - `deployments/99901.json`
 
-Commit those files, set `VITE_CHAIN=mainnet`, and deploy the site. Leave the address env vars empty so the site uses the JSON. The banner "Mainnet beta, low caps" stays up until you set `VITE_MAINNET_BETA=false`.
+Commit those files, set `VITE_CHAIN=mainnet`, and deploy the site. Leave the address env vars empty so the site uses the JSON. The badge "Mainnet beta · low caps" stays next to the network indicator until you set `VITE_MAINNET_BETA=false`. The `$POLYSIUM` contract address is read at runtime from `public/token.json`, so a deploy that only changes that file updates the site without a code change.
 
 ## Create the markets
 
