@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { launchOpenNote, plannedKntqCount, TIERS, type Tier } from "@/config/tiers";
+import { launchOpenNote, launchOpenNoteMobile, plannedKntqCount, TIERS, type Tier } from "@/config/tiers";
 import { chainTarget, exchangeConfigured } from "@/lib/chains";
 import { useCatalog } from "@/lib/catalog";
 import { formatQuote, useTierStats, type TierStats } from "@/lib/tier-stats";
@@ -14,7 +14,9 @@ export function TierBar() {
   const current = TIERS.find((tier) => tier.live) ?? TIERS[0];
   const next = TIERS.find((tier) => tier.id === (current?.id ?? 0) + 1) ?? null;
   const hypeLive = chainTarget === "mainnet" && exchangeConfigured && current?.id === 0;
-  const hypeNote = hypeLive && catalog.status === "ready" ? launchOpenNote(catalog.markets, plannedKntqCount(deployed.markets)) : "";
+  const plannedKntq = plannedKntqCount(deployed.markets);
+  const hypeNote = hypeLive && catalog.status === "ready" ? launchOpenNote(catalog.markets, plannedKntq) : "";
+  const hypeNoteMobile = hypeLive && catalog.status === "ready" ? launchOpenNoteMobile(catalog.markets, plannedKntq) : "";
   const stats = query.data;
   const progress = stats?.status === "ready" && next ? bothProgress(stats.tvl, stats.volume, next) : null;
 
@@ -30,7 +32,7 @@ export function TierBar() {
       <button className="flex h-11 w-full items-center gap-2 overflow-hidden px-4 text-left text-xs md:hidden" onClick={() => setOpen(true)}>
         <span className="shrink-0 font-semibold whitespace-nowrap">Tier {current?.id}{hypeLive ? " · HYPE live" : ""}</span>
         <Track pct={progress?.pct ?? 0} text={valuetext(stats, next, progress)} loading={query.isPending} />
-        <span className="min-w-0 flex-1 truncate text-muted">{hypeNote || (query.isPending ? "" : progress ? `${Math.round(progress.pct)}%` : "—")}</span>
+        <span className="shrink-0 whitespace-nowrap text-muted">{hypeNoteMobile || (query.isPending ? "" : progress ? `${Math.round(progress.pct)}%` : "—")}</span>
       </button>
       {hypeNote ? <p className="mx-auto hidden max-w-7xl px-4 pb-2 text-xs text-muted md:block">{hypeNote}</p> : null}
       {open ? <Sheet onClose={() => setOpen(false)} stats={stats} pending={query.isPending} onRetry={() => void query.refetch()} /> : null}

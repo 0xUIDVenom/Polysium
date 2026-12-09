@@ -34,12 +34,11 @@ function useTokenConfig() {
 export function NetworkIndicator() {
   const mainnet = chainTarget === "mainnet";
   return (
-    <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2 text-[10px] font-semibold tracking-wide text-muted sm:px-2.5 sm:text-[11px]">
+    <span className="hidden h-7 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[11px] font-semibold tracking-wide text-muted md:inline-flex">
       <span className={`size-1.5 rounded-full ${mainnet ? "bg-up" : "bg-faint"}`} aria-hidden />
-      <span className="sm:hidden">{mainnet ? "Mainnet" : "Testnet"}</span>
-      <span className="hidden sm:inline">{activeChain.name}</span>
-      <span className="hidden font-medium text-faint sm:inline">·</span>
-      <span className="hidden sm:inline">{mainnet ? "Mainnet" : "Testnet"}</span>
+      {activeChain.name}
+      <span className="font-medium text-faint">·</span>
+      {mainnet ? "Mainnet" : "Testnet"}
     </span>
   );
 }
@@ -78,9 +77,9 @@ export function TokenCa() {
   const label = tokenLabel(config.symbol);
   if (!config.ca) {
     return (
-      <span className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2 text-[10px] sm:gap-2 sm:px-2.5 sm:text-[11px]">
+      <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2 text-[10px] sm:gap-2 sm:px-2.5 sm:text-[11px]">
         <span className="shrink-0 font-semibold text-fg">{label}</span>
-        <span className="truncate font-medium tracking-wide text-faint">CA: COMING SOON</span>
+        <span className="shrink-0 font-medium tracking-wide whitespace-nowrap text-faint">CA: COMING SOON</span>
       </span>
     );
   }
@@ -88,14 +87,14 @@ export function TokenCa() {
   const ca = config.ca;
   const href = tokenExplorerUrl(config.explorer, ca);
   return (
-    <span className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-full border border-line bg-surface pr-1 pl-2 text-[10px] sm:pl-2.5 sm:text-[11px]">
+    <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface pr-1 pl-2 text-[10px] sm:pl-2.5 sm:text-[11px]">
       <span className="shrink-0 font-semibold text-fg">{label}</span>
       <a
         href={href}
         target="_blank"
         rel="noreferrer"
         title={ca}
-        className="truncate font-mono text-glow hover:underline"
+        className="shrink-0 font-mono whitespace-nowrap text-glow hover:underline"
       >
         {shortenCa(ca)}
       </a>
@@ -117,7 +116,7 @@ export function TokenCa() {
           href={config.tradeUrl}
           target="_blank"
           rel="noreferrer"
-          className="rounded-full px-1.5 font-semibold text-glow hover:underline"
+          className="shrink-0 rounded-full px-1.5 font-semibold whitespace-nowrap text-glow hover:underline"
         >
           Trade
         </a>
@@ -134,7 +133,7 @@ export function LaunchMarks({
   className?: string;
 }) {
   return (
-    <div className={`flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden sm:gap-2 ${className}`}>
+    <div className={`flex w-max flex-nowrap items-center gap-1.5 sm:gap-2 md:w-auto md:min-w-0 ${className}`}>
       <NetworkIndicator />
       <MainnetBetaBadge />
       {token ? <TokenCa /> : null}

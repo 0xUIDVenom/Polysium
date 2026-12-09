@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { launchOpenNote, plannedKntqCount, type LaunchMarket } from "./tiers.ts";
+import { launchOpenNote, launchOpenNoteMobile, plannedKntqCount, type LaunchMarket } from "./tiers.ts";
 
 function hype(id: string): LaunchMarket {
   return { id, title: `Will HYPE be at or above a strike? ${id}`, tag: "HYPE", category: "crypto" };
@@ -34,6 +34,17 @@ describe("launchOpenNote", () => {
 
   it("says nothing when the board has no launch markets", () => {
     assert.equal(launchOpenNote([], 2), "");
+  });
+});
+
+describe("launchOpenNoteMobile", () => {
+  it("uses a short label that does not clip the desktop sentence", () => {
+    assert.equal(launchOpenNoteMobile([hype("hype-a"), hype("hype-b")], 2), "2 HYPE live");
+    assert.equal(
+      launchOpenNoteMobile([hype("hype-a"), hype("hype-b"), kntq("kntq-a"), kntq("kntq-b")], 2),
+      "2 HYPE · 2 KNTQ live",
+    );
+    assert.equal(launchOpenNoteMobile([], 2), "");
   });
 });
 

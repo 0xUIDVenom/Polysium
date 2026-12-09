@@ -39,8 +39,7 @@ export function plannedKntqCount(rows: { id: string; question?: string }[] | und
   return (rows ?? []).filter((row) => /kntq/i.test(row.id) || /\bKNTQ\b/.test(row.question ?? "")).length;
 }
 
-/** Count markets that are actually listed. Planned KNTQ rows do not count until they are listed. */
-export function launchOpenNote(markets: LaunchMarket[], plannedKntq: number) {
+function countLaunch(markets: LaunchMarket[]) {
   let hype = 0;
   let kntq = 0;
   for (const market of markets) {
@@ -48,6 +47,12 @@ export function launchOpenNote(markets: LaunchMarket[], plannedKntq: number) {
     if (isKntqMarket(market) && !isHypeMarket(market)) kntq += 1;
     else hype += 1;
   }
+  return { hype, kntq };
+}
+
+/** Count markets that are actually listed. Planned KNTQ rows do not count until they are listed. */
+export function launchOpenNote(markets: LaunchMarket[], plannedKntq: number) {
+  const { hype, kntq } = countLaunch(markets);
   const total = hype + kntq;
   if (total === 0) return "";
   const parts: string[] = [];
@@ -57,6 +62,16 @@ export function launchOpenNote(markets: LaunchMarket[], plannedKntq: number) {
   const open = `${parts.join(" and ")} ${noun} open.`;
   if (plannedKntq > kntq) return `${open} KNTQ coming.`;
   return open;
+}
+
+/** Short label for the one-line phone tier bar. Desktop keeps launchOpenNote. */
+export function launchOpenNoteMobile(markets: LaunchMarket[], _plannedKntq: number) {
+  const { hype, kntq } = countLaunch(markets);
+  if (hype + kntq === 0) return "";
+  const parts: string[] = [];
+  if (hype) parts.push(`${hype} HYPE`);
+  if (kntq) parts.push(`${kntq} KNTQ`);
+  return `${parts.join(" · ")} live`;
 }
 
 export function tierForSlug(slug: string): Tier | null {
