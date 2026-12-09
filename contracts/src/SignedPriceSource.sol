@@ -143,22 +143,15 @@ contract SignedPriceSource is IPriceSource, Ownable2Step {
         view
         returns (uint8, uint256, uint256)
     {
-        (bool enabled_, uint8 threshold_, uint32 maxAge_, address[] memory who) =
-            abi.decode(params, (bool, uint8, uint32, address[]));
+        (bool enabled_, uint8 threshold_, , address[] memory who) = abi.decode(params, (bool, uint8, uint32, address[]));
         if (!enabled_ || threshold_ == 0 || data.length == 0) return (PriceStatus.RETRY, 0, 0);
         (uint256 startPrice, uint32 startStamp, bytes[] memory startSigs, uint256 endPrice, uint32 endStamp, bytes[] memory endSigs) =
             abi.decode(data, (uint256, uint32, bytes[], uint256, uint32, bytes[]));
         if (startPrice == 0 || endPrice == 0) return (PriceStatus.RETRY, 0, 0);
-        if (!_fresh(startStamp, lock + window, maxAge_) || !_fresh(endStamp, lock + window * 2, maxAge_)) return (PriceStatus.RETRY, 0, 0);
+        if (startStamp != lock + window || endStamp != lock + window * 2) return (PriceStatus.RETRY, 0, 0);
         if (!_signed(who, threshold_, assetId, startPrice, startStamp, startSigs)) return (PriceStatus.RETRY, 0, 0);
         if (!_signed(who, threshold_, assetId, endPrice, endStamp, endSigs)) return (PriceStatus.RETRY, 0, 0);
         return (PriceStatus.OK, startPrice, endPrice);
-    }
-
-    /// @dev The signature is fresh against its own timestamp and the round's price time, not against now.
-    function _fresh(uint32 signedAt, uint32 priceTime, uint32 maxAge_) internal pure returns (bool) {
-        if (signedAt == 0 || signedAt > priceTime) return false;
-        return priceTime - signedAt <= maxAge_;
     }
 
     function _signed(

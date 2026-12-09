@@ -32,10 +32,11 @@ export type RoundsView = {
   pills: RoundPill[];
   canBet: boolean;
   busy: boolean;
+  betLockLabel: string;
   onBet: (up: boolean, units: bigint) => void;
   onSettle: () => void;
   onSnapshot: () => void;
-  onClaim: () => void;
+  onClaim: (lock: number) => void;
 };
 
 const TAPS = [
@@ -52,6 +53,7 @@ export function RoundsBoard(props: RoundsView) {
   const [picked, setPicked] = useState<number | null>(null);
   const next = props.pills.find((pill) => pill.kind === "next");
   const selected = props.pills.find((pill) => pill.lock === picked) ?? next ?? props.pills.find((pill) => pill.kind === "live");
+  const claimPill = selected?.kind === "past" ? selected : props.pills.find((pill) => pill.kind === "past");
   const bettingThis = selected?.kind === "next" && props.canBet;
   const delta = props.priceToBeat != null && props.current != null ? props.current - props.priceToBeat : null;
   const mm = String(Math.floor(props.countdown / 60)).padStart(2, "0");
@@ -138,6 +140,9 @@ export function RoundsBoard(props: RoundsView) {
             <img src="/icons/assets/hype.svg" alt="" className="size-8 rounded-lg bg-bg p-1" />
             <p className="text-sm font-semibold">HYPE Up or Down · 5m</p>
           </div>
+          <p className="mt-3 rounded-lg bg-bg px-3 py-2 text-sm font-semibold">
+            Betting on the round that locks at {props.betLockLabel} UTC.
+          </p>
           <div className="mt-3 flex gap-4 border-b border-line text-sm font-semibold">
             <button type="button" className={`pb-2 ${tab === "buy" ? "border-b-2 border-fg" : "text-muted"}`} onClick={() => setTab("buy")}>
               Buy
@@ -206,8 +211,13 @@ export function RoundsBoard(props: RoundsView) {
             <button type="button" disabled={!props.deployed || props.busy} onClick={props.onSettle} className="h-10 rounded-lg border border-line text-xs font-semibold disabled:opacity-40">
               Settle
             </button>
-            <button type="button" disabled={!props.deployed || props.busy} onClick={props.onClaim} className="h-10 rounded-lg bg-primary text-xs font-semibold text-primary-ink disabled:opacity-40">
-              Claim
+            <button
+              type="button"
+              disabled={!props.deployed || props.busy || !claimPill}
+              onClick={() => claimPill && props.onClaim(claimPill.lock)}
+              className="h-10 rounded-lg bg-primary text-xs font-semibold text-primary-ink disabled:opacity-40"
+            >
+              {claimPill ? `Claim ${claimPill.label}` : "Claim"}
             </button>
           </div>
         </section>

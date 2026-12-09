@@ -4,9 +4,7 @@ import { type Abi, type Address, type Hash, createPublicClient, createWalletClie
 import { Shell } from "@/components/shell";
 import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
 import { AERO_HYPE_USDC, RAMSES_HYPE_USDC } from "@/lib/elysium-dex";
-import feeArtifact from "@/lib/fee-deploy.json";
 import roundsArtifact from "@/lib/rounds-deploy.json";
-import signedArtifact from "@/lib/signed-deploy.json";
 import twapArtifact from "@/lib/twap-deploy.json";
 import {
   LAUNCH_CHAIN_ID,
@@ -160,14 +158,12 @@ function DeployPage() {
   const [swapOwnerRead, setSwapOwnerRead] = useState("");
   const [kntqIds, setKntqIds] = useState<Record<string, string>>({});
   const [kntqAllowance, setKntqAllowance] = useState<bigint | null>(null);
-  const [reserveAddr, setReserveAddr] = useState("");
   const [roundsAddr, setRoundsAddr] = useState("");
   const [liveCaps, setLiveCaps] = useState("");
   const [queuedCaps, setQueuedCaps] = useState("");
   const [reserveBal, setReserveBal] = useState("");
   const [liveFee, setLiveFee] = useState("");
   const [twapAddr, setTwapAddr] = useState("");
-  const [signedAddr, setSignedAddr] = useState("");
   const [roundWallet, setRoundWallet] = useState("");
   const [roundGlobal, setRoundGlobal] = useState("");
   const [roundMin, setRoundMin] = useState("");
@@ -599,26 +595,13 @@ function DeployPage() {
     BigInt(roundGlobal || "0") <= 8_000_000n &&
     BigInt(roundMin || "0") > 0n;
 
-  async function deployReserve() {
-    const receipt = await run("Deploy fee reserve", () =>
-      wallet().deployContract({
-        abi: feeArtifact.abi as Abi,
-        bytecode: feeArtifact.bytecode as `0x${string}`,
-        args: [LAUNCH_USDC],
-        chain: elysium,
-        account: account as Address,
-      }),
-    );
-    if (receipt?.contractAddress) setReserveAddr(receipt.contractAddress);
-  }
-
   async function deployRounds() {
-    if (!reserveAddr) return;
+    if (!feeReserve) return;
     const receipt = await run("Deploy rounds", () =>
       wallet().deployContract({
         abi: roundsArtifact.abi as Abi,
         bytecode: roundsArtifact.bytecode as `0x${string}`,
-        args: [LAUNCH_USDC, reserveAddr],
+        args: [LAUNCH_USDC, feeReserve],
         chain: elysium,
         account: account as Address,
       }),
@@ -639,19 +622,6 @@ function DeployPage() {
     if (receipt?.contractAddress) setTwapAddr(receipt.contractAddress);
   }
 
-  async function deploySigned() {
-    const receipt = await run("Deploy signed source", () =>
-      wallet().deployContract({
-        abi: signedArtifact.abi as Abi,
-        bytecode: signedArtifact.bytecode as `0x${string}`,
-        args: [],
-        chain: elysium,
-        account: account as Address,
-      }),
-    );
-    if (receipt?.contractAddress) setSignedAddr(receipt.contractAddress);
-  }
-
   async function readRoundStatus() {
     if (!roundsAddr) return;
     setError("");
@@ -664,7 +634,7 @@ function DeployPage() {
       })) as readonly unknown[];
       const walletUnits = asset[4] as bigint;
       const roundUnits = asset[5] as bigint;
-      setLiveCaps(`Wallet ${dollars(walletUnits)} · round ${dollars(roundUnits)}. Hard ceiling $20 and $100.`);
+      setLiveCaps(`Wallet ${dollars(walletUnits)} · round ${dollars(roundUnits)}. Hard ceiling $5 and $12.`);
       const pending = (await publicClient.readContract({
         address: roundsAddr as Address,
         abi: roundsArtifact.abi as Abi,
@@ -682,12 +652,12 @@ function DeployPage() {
         functionName: "feeBps",
       })) as bigint;
       setLiveFee(`${fee.toString()} bps`);
-      if (reserveAddr) {
+      if (feeReserve) {
         const bal = (await publicClient.readContract({
           address: LAUNCH_USDC,
           abi: erc20Abi,
           functionName: "balanceOf",
-          args: [reserveAddr as Address],
+          args: [feeReserve as Address],
         })) as bigint;
         setReserveBal(dollars(bal));
       }
@@ -972,7 +942,7 @@ function DeployPage() {
         <section className="mt-8 rounded-2xl border border-line p-4">
           <h2 className="text-lg font-semibold text-fg">5-minute rounds</h2>
           <p className="mt-2 text-sm text-muted">
-            HYPE is priced from the Ramses pool {RAMSES_HYPE_USDC.slice(0, 8)}… and the Aerodrome pool {AERO_HYPE_USDC.slice(0, 8)}…. Bets close at the lock. Both 5-minute averages are measured after that. Launch caps are $2 per wallet and $8 per round. A later increase waits 24 hours and stops at $20 and $100. The safe level depends on DEX liquidity, not on the house pool. Settled rounds pay 3% into the fee reserve. Refunds pay nothing. Swap fees use the same reserve.
+            HYPE is priced from the Ramses pool {RAMSES_HYPE_USDC.slice(0, 8)}… and the Aerodrome pool {AERO_HYPE_USDC.slice(0, 8)}…. Bets close at the lock. Both 5-minute averages are measured after that. Launch caps are $2 per wallet and $8 per round. A later increase waits 24 hours and stops at $5 per wallet and $12 per round. The safe level depends on DEX liquidity, not on the house pool. Settled rounds pay 3% into the same fee reserve as HypeSwap. Refunds pay nothing. The price source on this page is the TWAP.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label="Round wallet cap" hint="launch max 2000000 = $2" value={roundWallet} onChange={setRoundWallet} />
@@ -982,17 +952,11 @@ function DeployPage() {
             <Field label="Minimum move, bps" hint="default 10. Smaller moves refund" value={roundMinMove} onChange={setRoundMinMove} />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Action disabled={!canSend || Boolean(reserveAddr)} onClick={() => void deployReserve()}>
-              Deploy fee reserve
-            </Action>
-            <Action disabled={!canSend || !reserveAddr || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
+            <Action disabled={!canSend || !feeReserve || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
               Deploy rounds
             </Action>
             <Action disabled={!canSend || Boolean(twapAddr)} onClick={() => void deployTwap()}>
               Deploy TWAP source
-            </Action>
-            <Action disabled={!canSend || Boolean(signedAddr)} onClick={() => void deploySigned()}>
-              Deploy signed source
             </Action>
             <Action disabled={!canSend || !roundsAddr || !twapAddr || !roundCaps} onClick={() => void addHypeAsset()}>
               Add HYPE rounds
@@ -1007,10 +971,9 @@ function DeployPage() {
           {queuedCaps ? <p className="mt-1 text-sm text-muted">{queuedCaps}</p> : null}
           {liveFee ? <p className="mt-1 text-sm text-fg">Round fee {liveFee}. Maximum 500 bps.</p> : null}
           {reserveBal ? <p className="mt-1 text-sm text-fg">Fee reserve {reserveBal} USDC</p> : null}
-          {reserveAddr ? <p className="mt-2 break-all text-sm text-fg">Fee reserve {reserveAddr}</p> : null}
+          {feeReserve ? <p className="mt-2 break-all text-sm text-fg">Shared fee reserve {feeReserve}</p> : <p className="mt-2 text-sm text-muted">Deploy the HypeSwap fee reserve first. Rounds pays into that contract.</p>}
           {roundsAddr ? <p className="mt-2 break-all text-sm text-fg">Rounds {roundsAddr}</p> : null}
           {twapAddr ? <p className="mt-1 break-all text-sm text-fg">TWAP source {twapAddr}</p> : null}
-          {signedAddr ? <p className="mt-1 break-all text-sm text-fg">Signed source {signedAddr}, disabled, no signers</p> : null}
         </section>
 
         {busy ? <p className="mt-4 text-sm text-fg">Waiting for {busy}…</p> : null}

@@ -106,6 +106,7 @@ export const roundsAbi = [
     stateMutability: "nonpayable",
     inputs: [
       { name: "id", type: "bytes32" },
+      { name: "lock", type: "uint64" },
       { name: "up", type: "bool" },
       { name: "amount", type: "uint256" },
       { name: "data", type: "bytes" },

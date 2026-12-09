@@ -18,7 +18,7 @@ contract Rounds is Ownable2Step {
     uint256 public constant MAX_KEEPER = 50_000;
     uint32 public constant GRACE = 7 days;
     uint32 public constant STALE = 24 hours;
-    /// @notice Bonus paid into one round. The rest stays for a later round.
+    /// @notice Bonus paid into one round, and only when each side has two wallets. The rest stays for a later round.
     uint256 public constant MAX_BONUS = 2_000_000;
     /// @notice Both sides must each hold at least this much before any bonus is paid.
     uint256 public constant MIN_BET = 1_000_000;
@@ -26,9 +26,10 @@ contract Rounds is Ownable2Step {
     /// @dev The safe cap depends on DEX TWAP liquidity, not on the house pool.
     uint256 public constant LAUNCH_WALLET = 2_000_000;
     uint256 public constant LAUNCH_ROUND = 8_000_000;
-    /// @notice Immutable ceiling. $20 per wallet and $100 per round.
-    uint256 public constant HARD_MAX_WALLET = 20_000_000;
-    uint256 public constant HARD_MAX_ROUND = 100_000_000;
+    /// @notice Immutable ceiling. $5 per wallet and $12 per round.
+    /// @dev The safe cap depends on DEX TWAP liquidity, not on the house pool.
+    uint256 public constant HARD_MAX_WALLET = 5_000_000;
+    uint256 public constant HARD_MAX_ROUND = 12_000_000;
     /// @notice 3% at launch. The timelock can move it. It cannot pass 5%.
     uint16 public constant MAX_FEE_BPS = 500;
     uint16 public feeBps = 300;
@@ -63,6 +64,9 @@ contract Rounds is Ownable2Step {
         bool exists;
         address priceSource;
         uint8 priceStatus;
+        uint16 openedFee;
+        uint32 upWallets;
+        uint32 downWallets;
         bytes params;
     }
 
@@ -264,24 +268,28 @@ contract Rounds is Ownable2Step {
         return (round.lock, round.up, round.down, round.startPrice, round.endPrice, round.payoutPot, round.status);
     }
 
-    function bet(bytes32 id, bool up, uint256 amount, bytes calldata) external nonReentrant {
+    function bet(bytes32 id, uint64 lock, bool up, uint256 amount, bytes calldata) external nonReentrant {
         Asset storage asset = assets[id];
         if (!asset.exists) revert UnknownAsset();
         if (globalPause || asset.paused) revert Paused();
         if (amount == 0) revert BadAmount();
-        uint64 lock = _nextLock(asset.window);
-        if (block.timestamp >= lock) revert RoundClosed();
+        if (lock != _nextLock(asset.window) || block.timestamp >= lock) revert RoundClosed();
         Round storage round = rounds[id][lock];
         if (round.status != OPEN) revert AlreadySettled();
         if (!round.exists) {
             round.exists = true;
             round.lock = lock;
             round.minMoveBps = asset.minMoveBps;
+            round.openedFee = feeBps;
             round.priceSource = asset.source;
             round.sourceKind = IPriceSource(asset.source).kind();
             round.params = IPriceSource(asset.source).snapshot(id);
         }
         uint256 side = up ? upOf[id][lock][msg.sender] : downOf[id][lock][msg.sender];
+        if (side == 0) {
+            if (up) round.upWallets += 1;
+            else round.downWallets += 1;
+        }
         if (side + amount > asset.walletCap) revert CapExceeded();
         if (round.up + round.down + amount > asset.globalCap) revert CapExceeded();
         if (!usdc.transferFrom(msg.sender, address(this), amount)) revert BadAmount();
@@ -326,12 +334,12 @@ contract Rounds is Ownable2Step {
             return;
         }
         uint256 bonusUsed;
-        if (round.up >= MIN_BET && round.down >= MIN_BET && asset.bonus != 0) {
+        if (round.upWallets >= 2 && round.downWallets >= 2 && round.up >= MIN_BET && round.down >= MIN_BET && asset.bonus != 0) {
             bonusUsed = asset.bonus > MAX_BONUS ? MAX_BONUS : asset.bonus;
             asset.bonus -= bonusUsed;
         }
         uint256 pot = round.up + round.down + bonusUsed;
-        uint256 fee = (pot * feeBps) / 10_000;
+        uint256 fee = (pot * round.openedFee) / 10_000;
         uint256 remaining = pot - fee;
         uint256 reward = remaining / 100;
         if (reward > MAX_KEEPER) reward = MAX_KEEPER;

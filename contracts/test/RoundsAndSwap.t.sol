@@ -107,14 +107,17 @@ contract ReenterToken {
         balanceOf[to] += amount;
         if (armed) {
             armed = false;
-            rounds.bet(asset, true, 1, "");
+            rounds.bet(asset, lock, true, 1, "");
         }
         return true;
     }
 
-    function arm(Rounds rounds_, bytes32 asset_) external {
+    uint64 public lock;
+
+    function arm(Rounds rounds_, bytes32 asset_, uint64 lock_) external {
         rounds = rounds_;
         asset = asset_;
+        lock = lock_;
         armed = true;
     }
 }
@@ -135,7 +138,7 @@ contract RoundsAndSwapTest is Test {
     }
 
     function _market(address source) internal returns (Rounds rounds) {
-        rounds = new Rounds(address(quote), address(new FeeReserve(address(quote))));
+        rounds = new Rounds(address(quote), address(new FeeReserve(address(quote), address(this))));
         rounds.addAsset(HYPE, "HYPE", source, W, 10, 2_000_000, 8_000_000);
         vm.prank(alice);
         quote.approve(address(rounds), type(uint256).max);
@@ -154,9 +157,9 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 2_000_000, "");
+        rounds.bet(HYPE, lock, true, 2_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 2_000_000, "");
+        rounds.bet(HYPE, lock, false, 2_000_000, "");
         quote.mint(address(this), 2_000_000);
         quote.approve(address(rounds), 2_000_000);
         rounds.donate(HYPE, 2_000_000);
@@ -167,9 +170,9 @@ contract RoundsAndSwapTest is Test {
         assertEq(status, 1);
         assertEq(startPrice, 50e18);
         assertEq(endPrice, 60e18);
-        assertEq(quote.balanceOf(address(this)) - before, 50_000);
-        assertEq(quote.balanceOf(rounds.reserve()), 180_000);
-        assertEq(pot, 6_000_000 - 180_000 - 50_000);
+        assertEq(quote.balanceOf(address(this)) - before, 38_800);
+        assertEq(quote.balanceOf(rounds.reserve()), 120_000);
+        assertEq(pot, 4_000_000 - 120_000 - 38_800);
         vm.prank(alice);
         rounds.claim(HYPE, lock);
         assertEq(quote.balanceOf(alice), 100e6 - 2_000_000 + pot);
@@ -181,7 +184,7 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.warp(lock);
         rounds.settle(HYPE, lock, "");
         (, , , , , , uint8 status) = rounds.roundResult(HYPE, lock);
@@ -199,9 +202,9 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600);
         rounds.settle(HYPE, lock, "");
         (, , , , , , uint8 status) = rounds.roundResult(HYPE, lock);
@@ -215,9 +218,9 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600);
         rounds.settle(HYPE, lock, "");
         (, , , , , , uint8 status) = rounds.roundResult(HYPE, lock);
@@ -230,13 +233,13 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         rounds.setAssetPause(HYPE, true);
         vm.prank(alice);
         vm.expectRevert(Rounds.Paused.selector);
-        rounds.bet(HYPE, true, 1, "");
+        rounds.bet(HYPE, lock, true, 1, "");
         vm.expectRevert(Rounds.TooEarly.selector);
         rounds.settle(HYPE, lock, "");
         vm.warp(lock);
@@ -248,7 +251,7 @@ contract RoundsAndSwapTest is Test {
     function test_reentrancyOnBetIsBlocked() public {
         ReenterToken bad = new ReenterToken();
         MockSource source = new MockSource();
-        Rounds rounds = new Rounds(address(bad), address(new FeeReserve(address(bad))));
+        Rounds rounds = new Rounds(address(bad), address(new FeeReserve(address(bad), address(this))));
         rounds.addAsset(HYPE, "HYPE", address(source), W, 10, 2_000_000, 8_000_000);
         bad.mint(alice, 10e6);
         vm.prank(alice);
@@ -256,15 +259,15 @@ contract RoundsAndSwapTest is Test {
         vm.warp(10_000);
         uint64 lock = rounds.nextLock(HYPE);
         vm.warp(lock - 10);
-        bad.arm(rounds, HYPE);
+        bad.arm(rounds, HYPE, uint64(lock));
         vm.prank(alice);
         vm.expectRevert(Rounds.Reentrancy.selector);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
     }
 
     function test_launchCapsAndWalletCap() public {
         MockSource source = new MockSource();
-        Rounds rounds = new Rounds(address(quote), address(new FeeReserve(address(quote))));
+        Rounds rounds = new Rounds(address(quote), address(new FeeReserve(address(quote), address(this))));
         vm.expectRevert(Rounds.CapExceeded.selector);
         rounds.addAsset(HYPE, "HYPE", address(source), W, 10, 2_000_001, 8_000_000);
         rounds.addAsset(HYPE, "HYPE", address(source), W, 10, 2_000_000, 8_000_000);
@@ -275,7 +278,7 @@ contract RoundsAndSwapTest is Test {
         vm.warp(lock - 10);
         vm.prank(alice);
         vm.expectRevert(Rounds.CapExceeded.selector);
-        rounds.bet(HYPE, true, 2_000_001, "");
+        rounds.bet(HYPE, lock, true, 2_000_001, "");
     }
 
     function test_noBetAfterEitherObservationWindowStarts() public {
@@ -291,30 +294,34 @@ contract RoundsAndSwapTest is Test {
         vm.warp(lock - 1);
         assertTrue(rounds.canBet(HYPE, lock));
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
 
         vm.warp(lock);
         assertFalse(rounds.canBet(HYPE, lock));
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        vm.expectRevert(Rounds.RoundClosed.selector);
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
+        vm.prank(bob);
+        rounds.bet(HYPE, uint64(lock + W), false, 1_000_000, "");
         assertEq(downOf(rounds, lock, bob), 0);
         assertEq(downOf(rounds, lock + W, bob), 1_000_000);
 
         vm.warp(lock + W);
         assertFalse(rounds.canBet(HYPE, lock));
+        uint64 later = rounds.nextLock(HYPE);
         vm.prank(bob);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, later, true, 1_000_000, "");
         assertEq(upOf(rounds, lock, bob), 0);
-        assertEq(upOf(rounds, rounds.nextLock(HYPE), bob), 1_000_000);
+        assertEq(upOf(rounds, later, bob), 1_000_000);
     }
 
     function test_twoFullWindowsSettleUpAndIgnoreSpotLiquidity() public {
         (Rounds rounds, uint64 lock,) = _twapMarket(BASE - 80);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600);
         rounds.snapshotEnd(HYPE, lock, "");
         rounds.settle(HYPE, lock, "");
@@ -337,9 +344,9 @@ contract RoundsAndSwapTest is Test {
         aero.set(BASE, BASE, 0);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600);
         rounds.settle(HYPE, lock, "");
         (, , , , , , uint8 status) = rounds.roundResult(HYPE, lock);
@@ -351,9 +358,9 @@ contract RoundsAndSwapTest is Test {
         (Rounds rounds, uint64 lock, MockClPool aero) = _twapMarket(BASE - 80);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         aero.setRevert(true);
         vm.warp(lock + 600);
         rounds.settle(HYPE, lock, "");
@@ -373,9 +380,9 @@ contract RoundsAndSwapTest is Test {
         a.setInRange(1);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600);
         rounds.settle(HYPE, lock, "");
         (, , , , , , uint8 status) = rounds.roundResult(HYPE, lock);
@@ -386,9 +393,9 @@ contract RoundsAndSwapTest is Test {
         (Rounds rounds, uint64 lock, MockClPool aero) = _twapMarket(BASE - 80);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600);
         rounds.snapshotEnd(HYPE, lock, "");
         aero.setRevert(true);
@@ -406,9 +413,9 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
 
         bytes32 op = keccak256(abi.encode(keccak256("setSource"), HYPE));
         uint64 ready = uint64(block.timestamp + 24 hours);
@@ -432,7 +439,7 @@ contract RoundsAndSwapTest is Test {
 
     function test_capIncreaseWaitsADayAndDecreaseIsInstant() public {
         MockSource source = new MockSource();
-        Rounds rounds = new Rounds(address(quote), address(new FeeReserve(address(quote))));
+        Rounds rounds = new Rounds(address(quote), address(new FeeReserve(address(quote), address(this))));
         rounds.addAsset(HYPE, "HYPE", address(source), W, 10, 1_000_000, 4_000_000);
         rounds.setCaps(HYPE, 1_000_000, 2_000_000);
         (, , , , , uint256 globalCap, , , ) = rounds.assets(HYPE);
@@ -446,7 +453,7 @@ contract RoundsAndSwapTest is Test {
         (, , , , , uint256 raised, , , ) = rounds.assets(HYPE);
         assertEq(raised, 8_000_000);
         vm.expectRevert(Rounds.CapExceeded.selector);
-        rounds.queueSetCaps(HYPE, 20_000_001, 100_000_000);
+        rounds.queueSetCaps(HYPE, 5_000_001, 12_000_000);
     }
 
     function test_signedSourceWithoutAPriceRevertsAndCanRetry() public {
@@ -466,15 +473,19 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600 + 2 hours);
         vm.expectRevert(Rounds.NoPrice.selector);
         rounds.settle(HYPE, lock, "");
         (, , , , , , uint8 stillOpen) = rounds.roundResult(HYPE, lock);
         assertEq(stillOpen, 0);
 
+        bytes[] memory emptySigs = new bytes[](0);
+        bytes memory early = abi.encode(uint256(50e18), uint32(lock + W), emptySigs, uint256(60e18), uint32(lock + 2 * W - 1), emptySigs);
+        vm.expectRevert(Rounds.NoPrice.selector);
+        rounds.settle(HYPE, lock, early);
         bytes memory data = _signed(signedSource, key, lock, 50e18, 60e18);
         rounds.settle(HYPE, lock, data);
         (, , , , , , uint8 status) = rounds.roundResult(HYPE, lock);
@@ -510,9 +521,9 @@ contract RoundsAndSwapTest is Test {
         rounds.donate(HYPE, 10_000_000);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1, "");
+        rounds.bet(HYPE, lock, true, 1, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1, "");
+        rounds.bet(HYPE, lock, false, 1, "");
         vm.warp(lock + 600);
         rounds.settle(HYPE, lock, "");
         (, , , , , uint256 dustPot, uint8 dustStatus) = rounds.roundResult(HYPE, lock);
@@ -522,17 +533,48 @@ contract RoundsAndSwapTest is Test {
         assertLe(dustPot, 2_000_000);
         assertEq(quote.balanceOf(rounds.reserve()), 0);
 
+        address carol = makeAddr("carol");
+        address dave = makeAddr("dave");
+        quote.mint(carol, 5_000_000);
+        quote.mint(dave, 5_000_000);
+        vm.prank(carol);
+        quote.approve(address(rounds), type(uint256).max);
+        vm.prank(dave);
+        quote.approve(address(rounds), type(uint256).max);
         uint64 next = rounds.nextLock(HYPE);
         vm.warp(next - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, next, true, 1_000_000, "");
+        vm.prank(carol);
+        rounds.bet(HYPE, next, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, next, false, 1_000_000, "");
+        vm.prank(dave);
+        rounds.bet(HYPE, next, false, 1_000_000, "");
         vm.warp(next + 600);
         rounds.settle(HYPE, next, "");
         (, , , , , , uint256 bonusAfter, , ) = rounds.assets(HYPE);
         assertEq(bonusAfter, 8_000_000);
-        assertEq(quote.balanceOf(rounds.reserve()), 120_000);
+        assertEq(quote.balanceOf(rounds.reserve()), 180_000);
+    }
+
+    function test_feeIsTheRateFromTheFirstBet() public {
+        MockSource source = new MockSource();
+        Rounds rounds = _market(address(source));
+        uint64 lock = _open(rounds);
+        uint256 t = block.timestamp;
+        rounds.queueSetFee(500);
+        vm.warp(lock - 10);
+        vm.prank(alice);
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
+        vm.prank(bob);
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
+        vm.warp(t + 24 hours);
+        rounds.executeSetFee();
+        assertEq(rounds.feeBps(), 500);
+        vm.warp(lock + 600);
+        rounds.settle(HYPE, lock, "");
+        assertEq(quote.balanceOf(rounds.reserve()), 60_000);
     }
 
     function test_refundPaysNoFeeAndStaleRoundCanBeRefunded() public {
@@ -541,9 +583,9 @@ contract RoundsAndSwapTest is Test {
         uint64 lock = _open(rounds);
         vm.warp(lock - 10);
         vm.prank(alice);
-        rounds.bet(HYPE, true, 1_000_000, "");
+        rounds.bet(HYPE, lock, true, 1_000_000, "");
         vm.prank(bob);
-        rounds.bet(HYPE, false, 1_000_000, "");
+        rounds.bet(HYPE, lock, false, 1_000_000, "");
         vm.warp(lock + 600 + 24 hours - 1);
         vm.expectRevert(Rounds.TooEarly.selector);
         rounds.refundStale(HYPE, lock);

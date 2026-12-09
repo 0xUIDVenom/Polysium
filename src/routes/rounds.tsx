@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { formatUnits } from "viem";
+import { erc20Abi, formatUnits } from "viem";
 import { useAccount, usePublicClient, useReadContract, useSwitchChain, useWriteContract } from "wagmi";
 import { Shell } from "@/components/shell";
 import { RoundsBoard, type RoundPill, useNow } from "@/components/rounds-board";
-import { activeChain, chainTarget, roundsAddress } from "@/lib/chains";
+import { activeChain, chainTarget, quoteAddress, roundsAddress } from "@/lib/chains";
 import { roundsAbi } from "@/lib/elysium-dex";
 import { useConnectDialog } from "@/lib/connect";
 import { explainTxError, txUrl } from "@/lib/tx";
@@ -116,6 +116,27 @@ function RoundsBody() {
     const pending = toast.loading("Confirm in Rabby");
     try {
       if (chainId !== activeChain.id) await switchChainAsync({ chainId: activeChain.id });
+      if (functionName === "bet" && quoteAddress) {
+        const needed = args[3] as bigint;
+        const allowance = (await client.readContract({
+          address: quoteAddress,
+          abi: erc20Abi,
+          functionName: "allowance",
+          args: [address, roundsAddress],
+        })) as bigint;
+        if (allowance < needed) {
+          toast.loading("Approve USDC for this bet", { id: pending });
+          const approval = await client.simulateContract({
+            address: quoteAddress,
+            abi: erc20Abi,
+            functionName: "approve",
+            args: [roundsAddress, needed],
+            account: address,
+          });
+          const approveHash = await writeContractAsync(approval.request);
+          await client.waitForTransactionReceipt({ hash: approveHash });
+        }
+      }
       const simulation = await client.simulateContract({
         address: roundsAddress,
         abi: roundsAbi,
@@ -166,16 +187,17 @@ function RoundsBody() {
       pills={pills}
       canBet={!paused && now < nextLock && (roundsDemo || Boolean(assetId.data))}
       busy={busy}
+      betLockLabel={clock(nextLock)}
       onBet={(up, units) => {
         if (roundsDemo) {
           toast("Demo only. A mainnet bet is sent after HYPE rounds are added.");
           return;
         }
-        void send("bet", [assetId.data, up, units, "0x"]);
+        void send("bet", [assetId.data, BigInt(nextLock), up, units, "0x"]);
       }}
       onSettle={() => !roundsDemo && settleLock > 0 && void send("settle", [assetId.data, BigInt(settleLock), "0x"])}
       onSnapshot={() => !roundsDemo && settleLock > 0 && void send("snapshotEnd", [assetId.data, BigInt(settleLock), "0x"])}
-      onClaim={() => !roundsDemo && settleLock > 0 && void send("claim", [assetId.data, BigInt(settleLock)])}
+      onClaim={(lock) => !roundsDemo && void send("claim", [assetId.data, BigInt(lock)])}
     />
   );
 }
