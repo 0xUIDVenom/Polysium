@@ -123,8 +123,8 @@ export function PriceChart({
                 strokeDasharray="4 4"
                 strokeWidth="1.5"
               />
-              <rect x={8} y={padY + (1 - (target - min) / span) * plotH - 16} width="58" height="16" rx="8" fill="#1c1f27" stroke="#8b9cff" />
-              <text x={37} y={padY + (1 - (target - min) / span) * plotH - 5} textAnchor="middle" fill="#8b9cff" fontSize="10">
+              <rect x={8} y={padY + (1 - (target - min) / span) * plotH - 16} width="52" height="16" rx="8" fill="#1c1f27" stroke="#8b9cff" />
+              <text x={34} y={padY + (1 - (target - min) / span) * plotH - 5} textAnchor="middle" fill="#8b9cff" fontSize="10">
                 {targetLabel}
               </text>
             </g>

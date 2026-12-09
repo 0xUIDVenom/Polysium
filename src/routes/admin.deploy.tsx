@@ -596,7 +596,7 @@ function DeployPage() {
     BigInt(roundMin || "0") > 0n;
 
   async function deployRounds() {
-    if (!feeReserve) return;
+    if (!feeReserve || !ownerAllowed) return;
     const receipt = await run("Deploy rounds", () =>
       wallet().deployContract({
         abi: roundsArtifact.abi as Abi,
@@ -610,6 +610,7 @@ function DeployPage() {
   }
 
   async function deployTwap() {
+    if (!ownerAllowed) return;
     const receipt = await run("Deploy TWAP source", () =>
       wallet().deployContract({
         abi: twapArtifact.abi as Abi,
@@ -667,7 +668,7 @@ function DeployPage() {
   }
 
   async function addHypeAsset() {
-    if (!roundsAddr || !twapAddr || !roundCaps) return;
+    if (!roundsAddr || !twapAddr || !roundCaps || !ownerAllowed) return;
     const fed = await run("Set HYPE pools", () =>
       wallet().writeContract({
         address: twapAddr as Address,
@@ -951,14 +952,52 @@ function DeployPage() {
             <Field label="Max disagreement, bps" hint="1 to 200. 50 is half a percent" value={roundDeviation} onChange={setRoundDeviation} />
             <Field label="Minimum move, bps" hint="default 10. Smaller moves refund" value={roundMinMove} onChange={setRoundMinMove} />
           </div>
+          <label className="mt-3 block text-sm">
+            <span className="font-semibold text-fg">Safe address (optional)</span>
+            <input
+              value={safeOwner}
+              spellCheck={false}
+              onChange={(event) => {
+                const next = event.target.value.trim();
+                setSafeOwner(next);
+                setEoaAck(false);
+                try {
+                  localStorage.setItem(SAFE_STORE, next);
+                } catch {
+                  /* the field still holds the address for this visit */
+                }
+              }}
+              className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-[#8B9CFF]"
+            />
+          </label>
+          {ownerCode === "checking" ? <p className="mt-2 text-sm text-muted">Reading code at that address.</p> : null}
+          {ownerCode === "eoa" ? (
+            <div className="mt-2">
+              <p className="text-sm text-down">This address has no code. It is an EOA, not a Safe.</p>
+              <label className="mt-2 flex items-start gap-2 text-sm text-fg">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={eoaAck}
+                  onChange={(event) => setEoaAck(event.target.checked)}
+                />
+                <span>I understand: temporary EOA owner, will transfer to a Safe later</span>
+              </label>
+            </div>
+          ) : null}
+          {ownerCode === "safe" ? <p className="mt-2 text-sm text-up">That address has code.</p> : null}
+          {ownerCode === "unread" ? <p className="mt-2 text-sm text-down">Could not read code for that address.</p> : null}
+          {account && safeOwner.toLowerCase() === account.toLowerCase() ? (
+            <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be a Safe address.</p>
+          ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
-            <Action disabled={!canSend || !feeReserve || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !ownerAllowed || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
               Deploy rounds
             </Action>
-            <Action disabled={!canSend || Boolean(twapAddr)} onClick={() => void deployTwap()}>
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || Boolean(twapAddr)} onClick={() => void deployTwap()}>
               Deploy TWAP source
             </Action>
-            <Action disabled={!canSend || !roundsAddr || !twapAddr || !roundCaps} onClick={() => void addHypeAsset()}>
+            <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed || !roundsAddr || !twapAddr || !roundCaps} onClick={() => void addHypeAsset()}>
               Add HYPE rounds
             </Action>
           </div>
