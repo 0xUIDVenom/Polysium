@@ -16,7 +16,8 @@
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/demo.test.ts src/lib/age.test.ts src/lib/social/score.test.ts src/lib/swap-route.test.ts src/lib/token.test.ts src/config/tiers.test.ts src/lib/outcome-side.test.ts src/lib/chart-series.test.ts src/lib/splash.test.ts src/lib/query-key.test.ts",
+    "hip4:sync": "node --experimental-strip-types scripts/hip4-sync.ts",
+    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/demo.test.ts src/lib/age.test.ts src/lib/social/score.test.ts src/lib/swap-route.test.ts src/lib/token.test.ts src/config/tiers.test.ts src/lib/outcome-side.test.ts src/lib/chart-series.test.ts src/lib/splash.test.ts src/lib/query-key.test.ts src/lib/hip4.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

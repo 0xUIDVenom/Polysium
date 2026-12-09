@@ -8,6 +8,7 @@ import { useCatalog } from "@/lib/catalog";
 import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
 import { categoryOpen, isKntqMarket, isLaunchListed } from "@/config/tiers";
 import { sideQuotes } from "@/lib/outcome-side";
+import { Hip4Badge } from "@/components/hip4-mirror";
 
 const savedKey = "polysium-saved";
 
@@ -53,6 +54,7 @@ export function DenseCard({ market }: { market: Market }) {
           {layout === "updown" ? <Gauge value={market.outcomes[0]?.price ?? 50} /> : null}
         </div>
       </button>
+      <Hip4Badge market={market} />
       <div className="mt-3 flex-1">
         {layout === "updown" ? (
           <div className="grid grid-cols-2 gap-2">
@@ -251,6 +253,7 @@ function Featured({
           <button onClick={() => void nav({ to: "/market/$id", params: { id: market.id } })} className="text-left text-2xl font-semibold tracking-tight">
             {market.title}
           </button>
+          <Hip4Badge market={market} />
           <div className="mt-4 space-y-2">
             {market.outcomes.slice(0, 4).map((outcome) => (
               <div key={outcome.id} className="grid grid-cols-[minmax(0,1fr)_3rem_4.5rem_4.5rem] items-center gap-2">

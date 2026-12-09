@@ -3,6 +3,8 @@ import { activeChain, deployBlock, exchangeAddress, quoteAddress, rpcUrl } from 
 import deployed from "../../public/deployments/99901.json";
 import { exchangeAbi } from "@/lib/exchange-abi";
 import type { Market, Outcome, Tone } from "@/lib/markets";
+import mirrorRows from "../../deployments/hip4-mirrors.json";
+import { hip4Question, mirrorAppUrl, parseDescription, resolutionSource, type Hip4MirrorRecord } from "@/lib/hip4";
 
 export const publicClient = createPublicClient({
   chain: activeChain,
@@ -75,6 +77,23 @@ function slugFor(onchainId: number, question = "") {
   return rows.find((row) => row.onchainId === onchainId)?.id ?? String(onchainId);
 }
 
+function hip4For(onchainId: number, question: string): Market["hip4"] | undefined {
+  const rows = mirrorRows as Hip4MirrorRecord[];
+  const match =
+    rows.find((row) => row.polysiumId === onchainId) ??
+    rows.find((row) => {
+      const fields = parseDescription(row.descriptionSnapshot);
+      return Boolean(fields && hip4Question(row.kind, fields) === question);
+    });
+  if (!match) return undefined;
+  return {
+    hlOutcome: match.hlOutcome,
+    kind: match.kind,
+    appUrl: mirrorAppUrl(match),
+    apiCite: resolutionSource(match.hlOutcome),
+  };
+}
+
 function percent(wad: bigint): number {
   return Math.round((Number(wad) / 1e16) * 10) / 10;
 }
@@ -123,6 +142,7 @@ export function mapChainMarket(
     voided: summary.status === 2,
     winner: summary.winner,
     endsAt: Number(summary.endTime),
+    hip4: hip4For(id, summary.question),
     hot: id < 4,
     live: summary.status === 0 && summary.endTime * 1000n < BigInt(Date.now() + 3 * 86400000),
   };
