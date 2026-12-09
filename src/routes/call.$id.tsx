@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link, createFileRoute, notFound } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
+import { NotFound } from "@/components/not-found";
 import { CallCard } from "@/components/social/ui";
 import { ShareCardModal } from "@/components/social/share-card";
 import { useCalls } from "@/lib/social/hooks";
@@ -20,7 +21,7 @@ function CallPage() {
   const calls = useCalls();
   const [share, setShare] = useState(false);
   const call = (calls.data ?? []).find((item) => item.id === id);
-  if (calls.isFetched && !call) throw notFound();
+  if (calls.isFetched && !call) return <NotFound />;
   if (!call) return <Shell><div className="shimmer h-40 rounded-xl" /></Shell>;
   return (
     <Shell>

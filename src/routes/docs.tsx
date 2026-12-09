@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
 import book from "@/config/addresses.mainnet.json";
+import { showSourceLinks } from "@/lib/public-links";
 
 export const Route = createFileRoute("/docs")({
   head: () => ({
@@ -78,7 +79,7 @@ function DocsPage() {
 
           <h2 id="addresses" className="mt-10 text-xl font-semibold text-fg">Addresses</h2>
           <p className="mt-3">
-            Chain {book.chainId}. The table is read from <code className="text-fg">src/config/addresses.mainnet.json</code>. An empty address means that contract is not deployed.
+            Chain {book.chainId}. An empty address means that contract is not deployed.
           </p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-left">
@@ -105,9 +106,11 @@ function DocsPage() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3">
-            Source: <a className="text-glow" href={book.github} target="_blank" rel="noreferrer">{book.github}</a>
-          </p>
+          {showSourceLinks ? (
+            <p className="mt-3">
+              Source: <a className="text-glow" href={book.github} target="_blank" rel="noreferrer">{book.github}</a>
+            </p>
+          ) : null}
 
           <h2 id="faq" className="mt-10 text-xl font-semibold text-fg">FAQ</h2>
           <Faq q="What is the fee?" a="0. There is no setter. Gas is HYPE and is not a Polysium fee." />

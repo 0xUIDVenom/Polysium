@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { erc20Abi, formatUnits } from "viem";
@@ -67,7 +67,8 @@ export function ChainTicket({
   const client = usePublicClient({ chainId: activeChain.id });
   const setConnectOpen = useConnectDialog((s) => s.setOpen);
   const queryClient = useQueryClient();
-  const [amount, setAmount] = useState("10");
+  const [amount, setAmount] = useState("");
+  const seededAmount = useRef(false);
   const [tab, setTab] = useState<"buy" | "sell">("buy");
   const [slippage, setSlippage] = useState("3");
   const [hypeSlippage, setHypeSlippage] = useState("0.5");
@@ -108,6 +109,11 @@ export function ChainTicket({
   useEffect(() => {
     setSavedHelper(readStoredAddress(HELPER_STORE));
   }, []);
+  useEffect(() => {
+    if (seededAmount.current || balance.data == null) return;
+    seededAmount.current = true;
+    if (balance.data > 0n) setAmount("10");
+  }, [balance.data]);
   useEffect(() => {
     setAwaitingBuy(false);
   }, [amount, outcome?.id]);
@@ -172,9 +178,11 @@ export function ChainTicket({
   const canSwap = Boolean(
     swapWanted && !stepTwo && helperAddress && enoughHype && gross != null && !hypeQuote.isError,
   );
-  const amountMessage = !parsed.ok
-    ? parsed.message
-    : overShares
+  const amountMessage = !amount.trim()
+    ? null
+    : !parsed.ok
+      ? parsed.message
+      : overShares
       ? "Not enough shares."
       : swapWanted && hypeQuote.isError
         ? "The pool cannot fill this size."
@@ -418,7 +426,7 @@ export function ChainTicket({
                 inputMode="decimal"
                 value={hypeSlippage}
                 onChange={(event) => setHypeSlippage(event.target.value)}
-                className="h-11 w-16 rounded-lg border border-line bg-bg px-2 text-right text-sm text-fg"
+                className="h-8 w-16 rounded-lg border border-line bg-surface px-2 text-right text-sm text-fg"
               />
               <span>% default 0.5</span>
             </span>
@@ -431,18 +439,21 @@ export function ChainTicket({
           ) : null}
         </div>
       ) : null}
-      <label className="mt-3 flex items-center justify-between gap-3 text-xs text-muted">
-        Slippage
-        <span className="inline-flex items-center gap-1">
-          <input
-            aria-label="Slippage percent"
-            inputMode="decimal"
-            value={slippage}
-            onChange={(event) => setSlippage(event.target.value)}
-            className="h-11 w-16 rounded-lg border border-line bg-bg px-2 text-right text-sm text-fg"
-          />
-          <span>% · 0.5 to 10, default 3</span>
+      <label className="mt-3 block text-xs text-muted">
+        <span className="flex items-center justify-between gap-3">
+          <span>Slippage</span>
+          <span className="inline-flex items-center gap-1">
+            <input
+              aria-label="Slippage percent"
+              inputMode="decimal"
+              value={slippage}
+              onChange={(event) => setSlippage(event.target.value)}
+              className="h-8 w-16 rounded-lg border border-line bg-surface px-2 text-right text-sm text-fg"
+            />
+            <span>%</span>
+          </span>
         </span>
+        <span className="mt-1 block text-right text-faint">0.5 to 10, default 3</span>
       </label>
       <div className="mt-3 flex gap-2">
         {chips.map((c) => (
@@ -456,7 +467,7 @@ export function ChainTicket({
         ))}
       </div>
       <button
-        disabled={busy || closed || (isConnected && (Boolean(amountMessage) || (swapWanted && !canSwap && !stepTwo)))}
+        disabled={busy || closed || (isConnected && (!parsed.ok || Boolean(amountMessage) || (swapWanted && !canSwap && !stepTwo)))}
         onClick={() => {
           if (!isConnected) setConnectOpen(true);
           else void submit();

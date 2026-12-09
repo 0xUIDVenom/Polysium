@@ -140,7 +140,7 @@ export function MarketSocial({ market }: { market: Market }) {
             <textarea value={body} maxLength={COMMENT_MAX} onChange={(event) => setBody(event.target.value)} placeholder={demoMode ? "Comment" : "Comment with your wallet"} className="h-20 w-full rounded-xl border border-line bg-surface p-3 text-sm" />
             <button className="mt-2 min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-ink">Post</button>
           </form>
-          {!demoMode && !liveComments.data?.configured ? <p className="text-sm text-muted">Comments need a database. None are stored in this preview.</p> : null}
+          {!demoMode && !liveComments.data?.configured ? <p className="text-sm text-muted">Comments coming soon.</p> : null}
           {(demoMode ? shown : liveList).filter((comment) => !comment.parentId).map((comment) => (
             <div key={comment.id} className="rounded-xl border border-line p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2 text-xs text-faint">

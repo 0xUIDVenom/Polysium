@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Mark } from "@/components/mark";
+import { padFlatSeries } from "@/lib/chart-series";
 
 const COLORS = ["#8b9cff", "#1f9d55", "#6e7cf5", "#e23b4a", "#c5ceff"];
 
@@ -28,24 +29,35 @@ export function PriceChart({
   const padY = 16;
   const plotW = width - padR;
   const plotH = height - padY * 2;
-  const values = series.flatMap((item) => item.data);
-  const min = mode === "pct" ? 0 : Math.min(...values, target ?? Infinity) * 0.998;
-  const max = mode === "pct" ? 100 : Math.max(...values, target ?? -Infinity) * 1.002;
+  const plotted = useMemo(() => series.map((item) => ({ name: item.name, ...padFlatSeries(item.data) })), [series]);
+  const noTrades = plotted.length === 0 || plotted.every((item) => item.empty);
+  const flatOnly = plotted.every((item) => item.flat);
+  const values = plotted.flatMap((item) => item.points);
+  const min = mode === "pct" || values.length === 0 ? 0 : Math.min(...values, target ?? Infinity) * 0.998;
+  const max = mode === "pct" || values.length === 0 ? 100 : Math.max(...values, target ?? -Infinity) * 1.002;
   const span = max - min || 1;
   const ticks = mode === "pct" ? [0, 25, 50, 75, 100] : [min, min + span / 2, max];
 
   const paths = useMemo(
     () =>
-      series.map((item) => {
-        const pts = item.data.map((value, index) => {
-          const x = item.data.length === 1 ? plotW / 2 : (index / (item.data.length - 1)) * plotW;
+      plotted.map((item) => {
+        const pts = item.points.map((value, index) => {
+          const x = item.points.length === 1 ? plotW / 2 : (index / (item.points.length - 1)) * plotW;
           const y = padY + (1 - (value - min) / span) * plotH;
           return [x, y] as const;
         });
         return { name: item.name, pts, d: smooth(pts) };
       }),
-    [series, min, span, plotW, plotH],
+    [plotted, min, span, plotW, plotH],
   );
+
+  if (noTrades) {
+    return (
+      <div className="grid place-items-center text-sm text-muted" style={{ height }}>
+        No trades yet
+      </div>
+    );
+  }
 
   if (failed) {
     return (
@@ -66,11 +78,11 @@ export function PriceChart({
   return (
     <div>
       <div className="mb-2 flex flex-wrap gap-3 text-xs">
-        {series.map((item, i) => (
+        {plotted.map((item, i) => (
           <span key={item.name} className="inline-flex items-center gap-1.5 tabular-nums">
             <span className="size-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
             {item.name}
-            <span className="text-muted">{fmt(item.data[Math.min(index, item.data.length - 1)] ?? 0, mode)}</span>
+            <span className="text-muted">{fmt(item.points[Math.min(index, item.points.length - 1)] ?? 0, mode)}</span>
           </span>
         ))}
       </div>
@@ -120,7 +132,7 @@ export function PriceChart({
           {paths.map((item, i) => (
             <path key={item.name} d={item.d} fill="none" stroke={COLORS[i % COLORS.length]} strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
           ))}
-          {guide ? <line x1={guide[0]} x2={guide[0]} y1={padY} y2={height - padY} stroke="#9aa3af" strokeOpacity="0.45" strokeWidth="1" /> : null}
+          {guide && (!flatOnly || hover != null) ? <line x1={guide[0]} x2={guide[0]} y1={padY} y2={height - padY} stroke="#9aa3af" strokeOpacity="0.45" strokeWidth="1" /> : null}
           {paths.map((item, i) => {
             const pt = item.pts[Math.min(index, item.pts.length - 1)];
             if (!pt) return null;
@@ -139,9 +151,9 @@ export function PriceChart({
             className="pointer-events-none absolute rounded-lg border border-line bg-bg/95 px-2 py-1 text-xs tabular-nums"
             style={{ left: `${(guide[0] / width) * 100}%`, top: 8 }}
           >
-            {series.map((item) => (
+            {plotted.map((item) => (
               <div key={item.name}>
-                {item.name} {fmt(item.data[hover] ?? 0, mode)}
+                {item.name} {fmt(item.points[hover] ?? item.points.at(-1) ?? 0, mode)}
               </div>
             ))}
             <div className="text-muted">{tipDate(hover, series[0]?.data.length ?? 1)}</div>

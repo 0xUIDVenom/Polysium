@@ -1,6 +1,5 @@
 import type { Market } from "@/lib/markets";
 import { ChainTicket } from "@/components/chain-ticket";
-import { LaunchMarks } from "@/components/launch-status";
 
 export function TradeTicket({
   market,
@@ -15,7 +14,6 @@ export function TradeTicket({
 }) {
   return (
     <div className="space-y-3">
-      <LaunchMarks />
       {market.onchainId == null ? (
         <aside className="rounded-2xl border border-line bg-surface p-4">
           <p className="text-sm text-muted">This market is not on the exchange.</p>

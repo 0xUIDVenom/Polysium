@@ -13,6 +13,7 @@ import { Mark } from "@/components/mark";
 import { PrivyAccount } from "@/components/privy-account";
 import { ConnectButton } from "@/components/connect-button";
 import { GitHubIcon, XIcon } from "@/components/brand-icons";
+import { showSourceLinks } from "@/lib/public-links";
 import { LaunchMarks } from "@/components/launch-status";
 import { captureReferral } from "@/lib/social/referral";
 import { privyEnabled } from "@/lib/privy";
@@ -78,7 +79,7 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-bg text-fg pb-16 md:pb-0">
       <header className="sticky top-0 z-40 border-b border-line bg-bg/95 backdrop-blur">
         <div className="border-b border-line">
-          <div className="mx-auto flex max-w-7xl items-center px-4 py-1.5">
+          <div className="mx-auto flex min-w-0 max-w-7xl items-center overflow-hidden px-4 py-1.5">
             <LaunchMarks token />
           </div>
         </div>
@@ -327,15 +328,17 @@ function Frame({ children }: { children: ReactNode }) {
               >
                 <XIcon className="size-4" />
               </a>
-              <a
-                href="https://github.com/0xUIDVenom/Polysium"
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Polysium on GitHub"
-                className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
-              >
-                <GitHubIcon className="size-4" />
-              </a>
+              {showSourceLinks ? (
+                <a
+                  href="https://github.com/0xUIDVenom/Polysium"
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Polysium on GitHub"
+                  className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
+                >
+                  <GitHubIcon className="size-4" />
+                </a>
+              ) : null}
             </span>
           </nav>
         </div>

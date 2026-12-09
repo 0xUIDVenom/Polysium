@@ -24,7 +24,7 @@ export function TierBar() {
         <p className="shrink-0 font-semibold text-fg">Tier {current?.id} · {current?.name}{hypeLive ? " live" : ""}</p>
         <Track pct={progress?.pct ?? 0} text={valuetext(stats, next, progress)} loading={query.isPending} />
         <p className="min-w-0 truncate text-muted">{label(stats, next, query.isPending)}</p>
-        <p className="shrink-0 text-faint">{vaultLive ? "Vault fees: live read is not wired" : "Vault fees: coming after audit"}</p>
+        <p className="shrink-0 text-faint">{vaultLive ? "Vault fees: live read is not wired" : "Vault fees: coming later"}</p>
         <button className="ml-auto min-h-11 shrink-0 px-2 font-semibold text-glow" onClick={() => setOpen(true)}>How tiers work</button>
       </div>
       <button className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-xs sm:hidden" onClick={() => setOpen(true)}>
@@ -98,7 +98,7 @@ function Sheet({ onClose, stats, pending, onRetry }: { onClose: () => void; stat
         {stats && stats.status !== "ready" && !pending ? (
           <button className="mt-3 min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-ink" onClick={onRetry}>Retry</button>
         ) : null}
-        <p className="mt-3 text-sm text-faint">Vault fees: coming after audit</p>
+        <p className="mt-3 text-sm text-faint">Vault fees: coming later</p>
       </div>
     </div>
   );
