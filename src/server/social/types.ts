@@ -36,8 +36,8 @@ export type NonceRow = {
   address: string;
   message: string;
   expiresAt: number;
-  /** IP that requested the nonce. Verify must come from the same IP. */
-  ip?: string;
+  /** sha256 of the pre-session cookie issued with this nonce. */
+  bindHash?: string;
 };
 
 export type SessionRow = {
@@ -66,6 +66,7 @@ export type CommentPage = { comments: CommentRow[]; nextCursor: string | null };
 
 export interface SocialRepo {
   putNonce(row: NonceRow): Promise<void>;
+  getNonce(nonce: string): Promise<NonceRow | null>;
   takeNonce(nonce: string): Promise<NonceRow | null>;
   putSession(row: SessionRow): Promise<void>;
   getSession(tokenHash: string): Promise<SessionRow | null>;

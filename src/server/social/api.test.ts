@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { ChainSource } from "./chain.ts";
-import { indexRanges } from "./chain.ts";
+import { claimLog, indexRanges } from "./chain.ts";
 import { createSocialApp, resolveSocialMode } from "./http.ts";
 import { resolveMarketKey } from "./markets.ts";
 import { createMemoryRepo } from "./repo.ts";
@@ -64,6 +64,11 @@ function chainFor(holder: string): ChainSource {
   };
 }
 
+function preCookie(response: Response) {
+  const value = response.headers.get("set-cookie")?.match(/polysium_pre=([^;]+)/)?.[1] ?? "";
+  return `polysium_pre=${value}`;
+}
+
 async function signIn(
   app: ReturnType<typeof createSocialApp>,
   address: `0x${string}`,
@@ -78,6 +83,7 @@ async function signIn(
     call("/api/social/auth/verify", {
       method: "POST",
       headers: CSRF,
+      cookie: preCookie(issuedRes),
       body: { message: issued.message, signature },
     }),
   );
@@ -418,6 +424,7 @@ describe("social API", () => {
     const app = createSocialApp({
       repo: createMemoryRepo(),
       chain: chainFor("0x" + "11".repeat(20)),
+      env: { VERCEL: "1" } as NodeJS.ProcessEnv,
     });
     const owner = "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd";
     const flood = async (ip: string) =>
@@ -544,6 +551,9 @@ describe("social API", () => {
     assert.equal(wide[0]?.from, 20_517_842n);
     assert.equal(wide[wide.length - 1]?.to, 21_017_842n);
     assert.ok(wide.length > 12);
+    const seen = new Set<string>();
+    assert.equal(claimLog(seen, "0xabc", 2), true);
+    assert.equal(claimLog(seen, "0xabc", 2), false);
     const app = createSocialApp({
       repo: createMemoryRepo(),
       chain: chainFor("0x" + "22".repeat(20)),

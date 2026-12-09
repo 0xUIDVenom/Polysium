@@ -1,7 +1,12 @@
 name: ci
 
 on:
+  # Push and pull_request both fire on a PR branch, so each job is reported
+  # twice. A force-push cancels one of them and GitHub marks the PR unstable
+  # until that cancelled check is replaced. Run pushes only on main; PRs use
+  # pull_request, which is one run per commit.
   push:
+    branches: [main]
   pull_request:
 
 jobs:

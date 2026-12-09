@@ -5,6 +5,7 @@ import {
   NONCE_MS,
   buildSignInMessage,
   parseSignInMessage,
+  preSessionCookie,
   sessionCookie,
   signInBindingError,
 } from "./auth.ts";
@@ -22,6 +23,11 @@ const chain: ChainSource = {
     return { blockNumber: 10n, indexed: true, trades: [], redeems: [], markets: [] };
   },
 };
+
+function preCookie(response: Response) {
+  const value = response.headers.get("set-cookie")?.match(/polysium_pre=([^;]+)/)?.[1] ?? "";
+  return `polysium_pre=${value}`;
+}
 
 function call(
   path: string,
@@ -66,12 +72,16 @@ describe("wallet session", () => {
       }),
     );
     assert.equal(issuedRes.status, 200);
+    const issuedCookie = issuedRes.headers.get("set-cookie") ?? "";
+    assert.match(issuedCookie, /HttpOnly/);
+    assert.match(issuedCookie, /SameSite=Strict/);
     const issued = (await issuedRes.json()) as { message: string };
     const signature = await account.signMessage({ message: issued.message });
     const verified = await app.handle(
       call("/api/social/auth/verify", {
         method: "POST",
         headers: CSRF,
+        cookie: preCookie(issuedRes),
         body: { message: issued.message, signature },
       }),
     );
@@ -91,6 +101,7 @@ describe("wallet session", () => {
       call("/api/social/auth/verify", {
         method: "POST",
         headers: CSRF,
+        cookie: preCookie(issuedRes),
         body: { message: issued.message, signature },
       }),
     );
@@ -110,6 +121,7 @@ describe("wallet session", () => {
       call("/api/social/auth/verify", {
         method: "POST",
         headers: CSRF,
+        cookie: preCookie(fresh),
         body: { message: freshBody.message, signature: wrongSig },
       }),
     );
@@ -130,6 +142,7 @@ describe("wallet session", () => {
       call("/api/social/auth/verify", {
         method: "POST",
         headers: CSRF,
+        cookie: preCookie(staleIssued),
         body: { message: staleBody.message, signature: staleSig },
       }),
     );
@@ -165,6 +178,7 @@ describe("wallet session", () => {
         call("/api/social/auth/verify", {
           method: "POST",
           headers: CSRF,
+          cookie: preCookie(issuedRes),
           body: { message: issued.message, signature },
         }),
       );
@@ -216,6 +230,7 @@ describe("wallet session", () => {
       call("/api/social/admin/hide", {
         method: "POST",
         headers: CSRF,
+        cookie: preCookie(hideNonce),
         body: { message: hideBody.message, signature },
       }),
     );
@@ -228,14 +243,19 @@ describe("wallet session", () => {
       call("/api/social/admin/hide", {
         method: "POST",
         headers: CSRF,
+        cookie: preCookie(hideNonce),
         body: { message: hideBody.message, signature },
       }),
     );
     assert.equal(again.status, 401);
   });
 
-  it("rejects a sign-in submitted from a different IP than the nonce", async () => {
-    const app = createSocialApp({ repo: createMemoryRepo(), chain });
+  it("rejects a relayed signature that does not bring the pre-session cookie", async () => {
+    const app = createSocialApp({
+      repo: createMemoryRepo(),
+      chain,
+      env: { VERCEL: "1" } as NodeJS.ProcessEnv,
+    });
     const account = privateKeyToAccount(generatePrivateKey());
     const issuedRes = await app.handle(
       call("/api/social/auth/nonce", {
@@ -254,6 +274,17 @@ describe("wallet session", () => {
       }),
     );
     assert.equal(relayed.status, 401);
+    const same = await app.handle(
+      call("/api/social/auth/verify", {
+        method: "POST",
+        headers: { ...CSRF, "x-real-ip": "198.51.100.8" },
+        cookie: preCookie(issuedRes),
+        body: { message: issued.message, signature },
+      }),
+    );
+    assert.equal(same.status, 200);
+    assert.match(preSessionCookie("abc", 60, true), /Secure/);
+    assert.match(preSessionCookie("abc", 60, true), /SameSite=Strict/);
   });
 
   it("rejects a sign-in message bound to a different host", () => {

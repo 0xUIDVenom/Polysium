@@ -72,15 +72,15 @@ export function createPostgresRepo(connectionString: string): SocialRepo {
         [row.expiresAt],
       );
       await q(
-        `insert into social_siwe_nonces (nonce, address, expires_at, message, ip)
+        `insert into social_siwe_nonces (nonce, address, expires_at, message, bind_hash)
          values ($1, $2, to_timestamp($3 / 1000.0), $4, $5)
-         on conflict (nonce) do update set address = excluded.address, expires_at = excluded.expires_at, message = excluded.message, ip = excluded.ip`,
-        [row.nonce, row.address, row.expiresAt, row.message, row.ip ?? null],
+         on conflict (nonce) do update set address = excluded.address, expires_at = excluded.expires_at, message = excluded.message, bind_hash = excluded.bind_hash`,
+        [row.nonce, row.address, row.expiresAt, row.message, row.bindHash ?? null],
       );
     },
-    async takeNonce(nonce) {
+    async getNonce(nonce) {
       const rows = await q(
-        `delete from social_siwe_nonces where nonce = $1 returning nonce, address, message, expires_at, ip`,
+        `select nonce, address, message, expires_at, bind_hash from social_siwe_nonces where nonce = $1`,
         [nonce],
       );
       const row = rows[0];
@@ -90,7 +90,22 @@ export function createPostgresRepo(connectionString: string): SocialRepo {
         address: String(row.address ?? ""),
         message: String(row.message),
         expiresAt: num(row.expires_at),
-        ip: row.ip == null ? undefined : String(row.ip),
+        bindHash: row.bind_hash == null ? undefined : String(row.bind_hash),
+      };
+    },
+    async takeNonce(nonce) {
+      const rows = await q(
+        `delete from social_siwe_nonces where nonce = $1 returning nonce, address, message, expires_at, bind_hash`,
+        [nonce],
+      );
+      const row = rows[0];
+      if (!row || !row.message) return null;
+      return {
+        nonce: String(row.nonce),
+        address: String(row.address ?? ""),
+        message: String(row.message),
+        expiresAt: num(row.expires_at),
+        bindHash: row.bind_hash == null ? undefined : String(row.bind_hash),
       };
     },
     async putSession(row) {

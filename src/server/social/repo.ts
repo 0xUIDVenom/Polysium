@@ -23,6 +23,9 @@ export function createMemoryRepo(): SocialRepo {
       pruneMemory(nonces, actions, row.expiresAt);
       nonces.set(row.nonce, row);
     },
+    async getNonce(nonce) {
+      return nonces.get(nonce) ?? null;
+    },
     async takeNonce(nonce) {
       const row = nonces.get(nonce) ?? null;
       if (row) nonces.delete(nonce);

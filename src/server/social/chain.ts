@@ -129,16 +129,31 @@ const exchangeAbi = [
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 
+/** First time we see this tx and log index wins. A second scan of the same log is a no-op. */
+export function claimLog(seen: Set<string>, tx: string, logIndex: number): boolean {
+  const key = `${tx}:${logIndex}`;
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+}
+
 function absorbLogs(
   logs: ReadonlyArray<{
     data: `0x${string}`;
     topics: readonly `0x${string}`[] | `0x${string}`[];
     blockNumber: bigint | null;
     logIndex: number | null;
+    transactionHash: `0x${string}` | null;
   }>,
-  index: { trades: TradeEvent[]; redeems: RedeemEvent[]; transfers: TransferEvent[] },
+  index: {
+    trades: TradeEvent[];
+    redeems: RedeemEvent[];
+    transfers: TransferEvent[];
+    seen: Set<string>;
+  },
 ) {
   for (const log of logs) {
+    if (!claimLog(index.seen, log.transactionHash ?? "", log.logIndex ?? 0)) continue;
     try {
       const decoded = decodeEventLog({
         abi: exchangeAbi,
@@ -307,12 +322,24 @@ type LogIndex = {
   trades: TradeEvent[];
   redeems: RedeemEvent[];
   transfers: TransferEvent[];
+  seen: Set<string>;
   checkedAt: number;
 };
 
 const globalCache = globalThis as typeof globalThis & {
   __polysiumLogIndex?: LogIndex;
+  __polysiumScan?: Promise<unknown>;
 };
+
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = globalCache.__polysiumScan ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  globalCache.__polysiumScan = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 export function createRpcChain(options?: {
   rpcUrl?: string;
@@ -379,60 +406,64 @@ export function createRpcChain(options?: {
       return row.snapshot;
     },
     async book() {
-      const blockNumber = await client.getBlockNumber();
-      let index = globalCache.__polysiumLogIndex;
-      if (!index || index.key !== cacheKey) {
-        index = {
-          key: cacheKey,
-          through: deployBlock - 1n,
-          trades: [],
-          redeems: [],
-          transfers: [],
-          checkedAt: 0,
-        };
-      }
-      const fresh = index.through >= blockNumber && now() - index.checkedAt < ttl;
-      if (!fresh) {
-        const pending = indexRanges(
-          blockNumber,
-          index.through + 1n < deployBlock ? deployBlock : index.through + 1n,
-        );
-        let scanned = 0;
-        for (const range of pending) {
-          if (scanned >= CHUNKS_PER_PASS) break;
-          const chunk = await client.getLogs({
-            address: exchange,
-            fromBlock: range.from,
-            toBlock: range.to,
-          });
-          absorbLogs(chunk, index);
-          index.through = range.to;
-          scanned += 1;
+      return exclusive(async () => {
+        const blockNumber = await client.getBlockNumber();
+        let index = globalCache.__polysiumLogIndex;
+        if (!index || index.key !== cacheKey) {
+          index = {
+            key: cacheKey,
+            through: deployBlock - 1n,
+            trades: [],
+            redeems: [],
+            transfers: [],
+            seen: new Set(),
+            checkedAt: 0,
+          };
         }
-        index.checkedAt = now();
-        globalCache.__polysiumLogIndex = index;
-      }
-      const indexed = index.through >= blockNumber;
-      const count = Number(
-        await client.readContract({
-          address: exchange,
-          abi: exchangeAbi,
-          functionName: "marketCount",
-        }),
-      );
-      const markets: MarketBook[] = [];
-      for (let id = 0; id < count; id += 1) {
-        const row = await readMarket(id, blockNumber);
-        markets.push(row.market);
-      }
-      return {
-        blockNumber,
-        indexed,
-        trades: indexed ? index.trades : [],
-        redeems: indexed ? index.redeems : [],
-        transfers: indexed ? index.transfers : [],
-        markets,
-      } satisfies ChainBook;
+        index.seen ??= new Set();
+        const fresh = index.through >= blockNumber && now() - index.checkedAt < ttl;
+        if (!fresh) {
+          const pending = indexRanges(
+            blockNumber,
+            index.through + 1n < deployBlock ? deployBlock : index.through + 1n,
+          );
+          let scanned = 0;
+          for (const range of pending) {
+            if (scanned >= CHUNKS_PER_PASS) break;
+            const chunk = await client.getLogs({
+              address: exchange,
+              fromBlock: range.from,
+              toBlock: range.to,
+            });
+            absorbLogs(chunk, index);
+            index.through = range.to;
+            scanned += 1;
+          }
+          index.checkedAt = now();
+          globalCache.__polysiumLogIndex = index;
+        }
+        const indexed = index.through >= blockNumber;
+        const count = Number(
+          await client.readContract({
+            address: exchange,
+            abi: exchangeAbi,
+            functionName: "marketCount",
+          }),
+        );
+        const markets: MarketBook[] = [];
+        for (let id = 0; id < count; id += 1) {
+          const row = await readMarket(id, blockNumber);
+          markets.push(row.market);
+        }
+        return {
+          blockNumber,
+          indexed,
+          trades: indexed ? index.trades : [],
+          redeems: indexed ? index.redeems : [],
+          transfers: indexed ? index.transfers : [],
+          markets,
+        } satisfies ChainBook;
+      });
     },
   };
 }

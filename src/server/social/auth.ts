@@ -3,6 +3,8 @@ import { getAddress, isAddress, verifyMessage } from "viem";
 
 export const OWNER = "0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd";
 export const SESSION_COOKIE = "polysium_session";
+/** Short-lived cookie that must come back with the nonce. Stops a relayed signature. */
+export const PRESESSION_COOKIE = "polysium_pre";
 export const CHAIN_ID = 99901;
 export const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 export const NONCE_MS = 10 * 60 * 1000;
@@ -173,12 +175,30 @@ export function readCookie(header: string | null, name: string): string | null {
   return null;
 }
 
-export function clientIp(request: Request): string {
+/**
+ * Rate-limit address. Vercel-only: Vercel overwrites `x-real-ip` and puts the
+ * client first in `x-forwarded-for`. Off Vercel those headers are spoofable,
+ * so this returns "unknown" and the limit is shared.
+ */
+export function clientIp(request: Request, env: NodeJS.ProcessEnv = process.env): string {
+  if (!env.VERCEL) return "unknown";
   const real = request.headers.get("x-real-ip")?.trim() ?? "";
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
   const candidate = real || forwarded;
   if (/^[0-9a-fA-F:.]+$/.test(candidate) && candidate.length <= 64) return candidate;
   return "unknown";
+}
+
+export function preSessionCookie(token: string, maxAgeSec: number, secure: boolean): string {
+  const parts = [
+    `${PRESESSION_COOKIE}=${token}`,
+    "HttpOnly",
+    "Path=/",
+    "SameSite=Strict",
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (secure) parts.push("Secure");
+  return parts.join("; ");
 }
 
 export function sessionCookie(token: string, maxAgeSec: number, secure: boolean): string {

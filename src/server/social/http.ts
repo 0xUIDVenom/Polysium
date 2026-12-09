@@ -8,6 +8,7 @@ import {
   buildAdminMessage,
   buildSignInMessage,
   clientIp,
+  PRESESSION_COOKIE,
   explorerAddress,
   hashToken,
   newId,
@@ -15,6 +16,7 @@ import {
   newSessionToken,
   parseAdminMessage,
   parseSignInMessage,
+  preSessionCookie,
   readCookie,
   sameAddress,
   sessionCookie,
@@ -318,7 +320,7 @@ export function createSocialApp(deps: Deps = {}) {
     if (!address) return json(400, { error: "Connect a wallet." });
     const repo = await store();
     if (!repo) return comingSoon();
-    const ip = clientIp(request);
+    const ip = clientIp(request, env);
     const ipCap = ip === "unknown" ? 3 : 8;
     if (!(await consume(repo, "nonce-ip", ip, [[10 * 60_000, ipCap]]))) {
       return json(429, { error: "Slow down and try again." });
@@ -352,14 +354,21 @@ export function createSocialApp(deps: Deps = {}) {
         expirationTime: new Date(issuedMs + NONCE_MS).toISOString(),
       });
     }
+    const bind = newSessionToken();
     await repo.putNonce({
       nonce,
       address,
       message,
       expiresAt: now() + NONCE_MS,
-      ip: clientIp(request),
+      bindHash: hashToken(bind),
     });
-    return json(200, { nonce, message });
+    return json(
+      200,
+      { nonce, message },
+      {
+        "set-cookie": preSessionCookie(bind, Math.floor(NONCE_MS / 1000), where.proto === "https"),
+      },
+    );
   }
 
   async function verify(request: Request): Promise<Response> {
@@ -373,15 +382,19 @@ export function createSocialApp(deps: Deps = {}) {
     if (binding) return json(401, { error: binding });
     const repo = await store();
     if (!repo) return comingSoon();
-    const nonce = await repo.takeNonce(parsed.nonce);
+    const nonce = await repo.getNonce(parsed.nonce);
+    const presented = readCookie(request.headers.get("cookie"), PRESESSION_COOKIE);
     if (
       !nonce ||
       nonce.message !== message ||
       nonce.expiresAt <= now() ||
-      (nonce.ip && nonce.ip !== clientIp(request))
+      !presented ||
+      !nonce.bindHash ||
+      hashToken(presented) !== nonce.bindHash
     ) {
       return json(401, { error: "That sign-in expired. Try again." });
     }
+    await repo.takeNonce(parsed.nonce);
     if (!sameAddress(nonce.address, parsed.address))
       return json(401, { error: "Signature did not match this wallet." });
     const ok = await signatureMatches(parsed.address, message, signature);
@@ -527,7 +540,7 @@ export function createSocialApp(deps: Deps = {}) {
 
   async function chainGate(request: Request): Promise<Response | null> {
     const repo = (await store()) ?? fallbackLimits;
-    const ip = clientIp(request);
+    const ip = clientIp(request, env);
     const ok = await consume(repo, "chain-ip", ip, [[60_000, ip === "unknown" ? 10 : 30]]);
     if (!ok) return json(429, { error: "Slow down and try again." });
     return null;
@@ -817,15 +830,19 @@ export function createSocialApp(deps: Deps = {}) {
     const signature = str(body.signature);
     const parsed = parseAdminMessage(message);
     if (!parsed) return json(400, { error: "Sign the hide message." });
-    const nonce = await repo.takeNonce(parsed.nonce);
+    const nonce = await repo.getNonce(parsed.nonce);
+    const presented = readCookie(request.headers.get("cookie"), PRESESSION_COOKIE);
     if (
       !nonce ||
       nonce.message !== message ||
       nonce.expiresAt <= now() ||
-      (nonce.ip && nonce.ip !== clientIp(request))
+      !presented ||
+      !nonce.bindHash ||
+      hashToken(presented) !== nonce.bindHash
     ) {
       return json(401, { error: "That signature expired." });
     }
+    await repo.takeNonce(parsed.nonce);
     if (!sameAddress(nonce.address, owner)) return json(403, { error: "Not allowed." });
     const ok = await signatureMatches(owner, message, signature);
     if (!ok) return json(403, { error: "Not allowed." });
