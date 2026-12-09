@@ -8,9 +8,8 @@ import { AssetIcon } from "@/components/asset-icon";
 import { categoryLabel, compactUsd, type Market } from "@/lib/markets";
 import { useCatalog } from "@/lib/catalog";
 import { readPriceHistory } from "@/lib/onchain";
-import { buyTarget } from "@/lib/outcome-side";
+import { sideQuotes } from "@/lib/outcome-side";
 import { MarketSocial } from "@/components/social/market-panel";
-import { LaunchMarks } from "@/components/launch-status";
 
 const ranges = ["1H", "6H", "1D", "1W", "1M", "ALL"] as const;
 
@@ -107,7 +106,6 @@ function MarketBody({ id }: { id: string }) {
     <div className="grid items-start gap-6 lg:grid-cols-12">
       <article className="lg:col-span-8">
         <p className="text-xs text-muted">{market.tag === "KNTQ" ? "KNTQ · Elysium" : `${categoryLabel(market.category)} · ${market.tag}`}</p>
-        <LaunchMarks className="mt-3" />
         <div className="mt-2 flex items-start gap-3">
           <AssetIcon market={market} className="size-10" />
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{market.title}</h1>
@@ -135,12 +133,7 @@ function MarketBody({ id }: { id: string }) {
                 <p className="text-xs text-faint tabular-nums">{compactUsd(market.volume / market.outcomes.length)} Vol</p>
               </button>
               <span className="w-16 text-right text-2xl font-semibold tabular-nums">{Math.round(outcome.price)}%</span>
-              <button onClick={() => setOutcomeId(buyTarget(market.outcomes, outcome.id, "yes"))} className="btn-yes h-10 bg-yes px-3 text-sm font-semibold text-yes-fg">
-                Buy Yes {cents(outcome.price)}¢
-              </button>
-              <button onClick={() => setOutcomeId(buyTarget(market.outcomes, outcome.id, "no"))} className="btn-no h-10 bg-no px-3 text-sm font-semibold text-no-fg">
-                Buy No {cents(Math.max(0.1, 100 - outcome.price))}¢
-              </button>
+              <OutcomeButtons market={market} outcome={outcome} onPick={setOutcomeId} />
             </li>
           ))}
         </ul>
@@ -161,7 +154,7 @@ function MarketBody({ id }: { id: string }) {
         </div>
       </article>
       <div className="lg:col-span-4">
-        <div className="fixed inset-x-0 bottom-14 z-30 max-h-[46vh] overflow-y-auto border-t border-line bg-bg p-3 lg:static lg:bottom-auto lg:z-auto lg:max-h-none lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:sticky lg:top-24 space-y-4">
+        <div className="space-y-4 lg:sticky lg:top-24">
           <TradeTicket market={market} outcomeId={outcomeId} onOutcome={setOutcomeId} />
           <Link to="/invest" className="block rounded-xl border border-line bg-surface p-3 text-sm">
             <p className="font-semibold">Related perps</p>
@@ -220,7 +213,6 @@ function UpDown({
             <p className="text-xs text-muted">{market.closes}</p>
           </div>
         </div>
-        <LaunchMarks className="mt-3" />
         <div className="mt-4 flex flex-wrap items-end gap-6">
           <div>
             <p className="text-xs text-faint">Price to beat</p>
@@ -270,6 +262,28 @@ function UpDown({
         </ul>
       </aside>
     </div>
+  );
+}
+
+function OutcomeButtons({
+  market,
+  outcome,
+  onPick,
+}: {
+  market: Market;
+  outcome: Market["outcomes"][number];
+  onPick: (id: string) => void;
+}) {
+  const quotes = sideQuotes(market.outcomes, outcome);
+  return (
+    <>
+      <button onClick={() => onPick(quotes.yes.id)} className="btn-yes h-10 bg-yes px-3 text-sm font-semibold text-yes-fg">
+        Buy Yes {cents(quotes.yes.price)}¢
+      </button>
+      <button onClick={() => onPick(quotes.no.id)} className="btn-no h-10 bg-no px-3 text-sm font-semibold text-no-fg">
+        Buy No {cents(quotes.no.price)}¢
+      </button>
+    </>
   );
 }
 

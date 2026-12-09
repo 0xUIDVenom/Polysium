@@ -59,7 +59,7 @@ function ProfilePage() {
             <div className="rounded-xl border border-line bg-surface p-3"><p className="text-xs text-faint">Realized PnL</p><p className="mt-1 font-semibold tabular-nums">—</p></div>
             <div className="rounded-xl border border-line bg-surface p-3"><p className="text-xs text-faint">Unrealized PnL</p><p className="mt-1 font-semibold tabular-nums">—</p></div>
           </div>
-          <p className="mt-3 text-sm text-muted">Positions and trade history appear from onchain events after the exchange is deployed. Nothing here is estimated.</p>
+          <p className="mt-3 text-sm text-muted">Positions and trade history come from onchain events. Nothing here is estimated.</p>
           <h2 className="mt-6 text-lg font-semibold">Comments</h2>
           <div className="mt-3 space-y-2">
             {(live.data?.comments ?? []).map((comment) => (

@@ -23,7 +23,7 @@ export const Route = createFileRoute("/admin/deploy")({
   head: () => ({
     meta: [
       { title: "Deploy · Polysium" },
-      { name: "description", content: "Owner deploy for the first two HYPE markets." },
+      { name: "description", content: "Owner tools for live Polysium markets." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -594,7 +594,7 @@ function DeployPage() {
           </p>
         ) : null}
         <p className="mt-4 text-xs font-semibold tracking-wide text-[#c5ceff] uppercase">Owner only</p>
-        <h1 className="mt-2 text-3xl font-semibold text-fg">Deploy the first two markets</h1>
+        <h1 className="mt-2 text-3xl font-semibold text-fg">Markets are live</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted">
           Sign each step in Rabby with {LAUNCH_OWNER}. This page is not in the nav. The contract owner, the resolver, and the fee recipient are the connected address. The seed floor is $40 so both markets fit in the USDC balance.
         </p>
@@ -724,7 +724,7 @@ function DeployPage() {
               The field starts as 0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd. An EOA can own the contracts for now. Transfer ownership to a Safe later. The new owner has to accept. Fee, reserve, and FeeReserve payout changes wait 2 days. Renounce is disabled.
             </p>
             <label className="mt-3 block text-sm">
-              <span className="font-semibold text-fg">Cash's Safe</span>
+              <span className="font-semibold text-fg">Safe address (optional)</span>
               <input
                 value={safeOwner}
                 spellCheck={false}
@@ -759,7 +759,7 @@ function DeployPage() {
             {ownerCode === "safe" ? <p className="mt-2 text-sm text-up">That address has code.</p> : null}
             {ownerCode === "unread" ? <p className="mt-2 text-sm text-down">Could not read code for that address.</p> : null}
             {account && safeOwner.toLowerCase() === account.toLowerCase() ? (
-              <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be Cash's Safe.</p>
+              <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be a Safe address.</p>
             ) : null}
             {feeReserve ? <p className="mt-2 break-all text-sm text-fg">Fee reserve {feeReserve}</p> : null}
             {reserveOwnerRead ? <p className="mt-1 break-all text-sm text-fg">Fee reserve owner() {reserveOwnerRead}</p> : null}

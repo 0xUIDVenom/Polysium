@@ -7,7 +7,7 @@ import { PriceChart } from "@/components/price-chart";
 import { useCatalog } from "@/lib/catalog";
 import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
 import { categoryOpen, isKntqMarket, isLaunchListed } from "@/config/tiers";
-import { LaunchMarks } from "@/components/launch-status";
+import { sideQuotes } from "@/lib/outcome-side";
 
 const savedKey = "polysium-saved";
 
@@ -135,7 +135,6 @@ export function HomeBoard() {
   if (catalog.status === "unconfigured" || (catalog.status === "ready" && markets.length === 0)) {
     return (
       <div>
-        <LaunchMarks token className="mb-4" />
         <div className="rounded-xl border border-line px-4 py-16 text-center">
           <h1 className="text-2xl font-semibold">Launching soon</h1>
           <p className="mt-2 text-sm text-muted">Markets show up here after they exist on Elysium.</p>
@@ -146,7 +145,6 @@ export function HomeBoard() {
 
   return (
     <div>
-      <LaunchMarks token className="mb-4" />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         {featured ? <Featured market={featured} index={feature} total={featuredPool.length} onPrev={() => setFeature((n) => (n + featuredPool.length - 1) % featuredPool.length)} onNext={() => setFeature((n) => (n + 1) % featuredPool.length)} pool={featuredPool} /> : <div className="shimmer h-80 rounded-xl" />}
         <aside className="space-y-4">
@@ -256,10 +254,10 @@ function Featured({
                 <span className="truncate text-sm">{outcome.name}</span>
                 <span className="text-right text-sm font-semibold tabular-nums">{Math.round(outcome.price)}%</span>
                 <button onClick={() => void nav({ to: "/market/$id", params: { id: market.id } })} className="btn-yes h-9 bg-yes text-sm font-semibold text-yes-fg">
-                  Yes {cents(outcome.price)}¢
+                  Yes {cents(sideQuotes(market.outcomes, outcome).yes.price)}¢
                 </button>
                 <button onClick={() => void nav({ to: "/market/$id", params: { id: market.id } })} className="btn-no h-9 bg-no text-sm font-semibold text-no-fg">
-                  No {cents(100 - outcome.price)}¢
+                  No {cents(sideQuotes(market.outcomes, outcome).no.price)}¢
                 </button>
               </div>
             ))}
