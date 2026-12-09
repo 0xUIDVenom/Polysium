@@ -5,6 +5,7 @@ import {
   formatTradeRow,
   formatUsd,
   isRangeLimit,
+  isRateLimit,
   mergeOwnTrade,
   readBlockRange,
   shortWallet,
@@ -119,6 +120,25 @@ describe("readBlockRange", () => {
     assert.deepEqual(calls, ["1-2", "3-5", "3-3", "4-5"]);
     assert.deepEqual(rows, ["1-2", "3-3", "4-5"]);
     assert.equal(isRangeLimit(new Error("response size exceeded")), true);
+    assert.equal(isRateLimit(new Error("response size exceeded")), false);
+  });
+
+  it("backs off once on a rate-limit exceed instead of splitting the range", async () => {
+    const calls: string[] = [];
+    const rows = await readBlockRange(
+      1n,
+      4n,
+      async (from, to) => {
+        calls.push(`${from}-${to}`);
+        if (calls.length === 1) throw new Error("compute units exceeded");
+        return [`${from}-${to}`];
+      },
+      10n,
+      0,
+    );
+    assert.deepEqual(calls, ["1-4", "1-4"]);
+    assert.deepEqual(rows, ["1-4"]);
+    assert.equal(isRateLimit(new Error("compute units exceeded")), true);
   });
 
   it("does not swallow a non-range error", async () => {

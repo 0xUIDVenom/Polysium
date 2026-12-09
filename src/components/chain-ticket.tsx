@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { erc20Abi, formatUnits } from "viem";
+import { erc20Abi, formatUnits, parseEventLogs, type TransactionReceipt } from "viem";
 import { useAccount, useBalance, usePublicClient, useReadContract, useSwitchChain, useWriteContract } from "wagmi";
 import type { Market } from "@/lib/markets";
 import { activeChain, COLLATERAL_SYMBOL, exchangeAddress, quoteAddress, swapHelperAddress } from "@/lib/chains";
@@ -11,6 +11,7 @@ import { useConnectDialog } from "@/lib/connect";
 import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
 import { hashQueryKey } from "@/lib/query-key";
 import { centsFromFill, formatUnitsTrim, formatUsd, shortWallet } from "@/lib/trade-format";
+import { buyQuoteLine, impactPercent, quoteBuyFromReserves } from "@/lib/amm-quote";
 import { settleTrade, tradeSuccessCopy, type TradeFill } from "@/lib/trade-feedback";
 import { publishOwnTrade } from "@/lib/recent-trades";
 import {
@@ -44,6 +45,17 @@ function trimAmount(value: string, digits: number) {
   if (!frac) return whole;
   const cut = frac.slice(0, digits).replace(/0+$/, "");
   return cut ? `${whole}.${cut}` : whole;
+}
+
+function tradedFill(receipt: TransactionReceipt) {
+  try {
+    const logs = parseEventLogs({ abi: exchangeAbi, eventName: "Traded", logs: receipt.logs });
+    const last = logs.at(-1);
+    if (!last || last.args.shares == null || last.args.collateral == null) return null;
+    return { shares: last.args.shares, collateral: last.args.collateral, priceWad: last.args.priceWad ?? 0n };
+  } catch {
+    return null;
+  }
 }
 
 function toastTx(id: string | number, title: string, hash: `0x${string}`, ok: boolean) {
@@ -97,6 +109,7 @@ export function ChainTicket({
     address: quoteAddress || undefined,
     abi: erc20Abi,
     functionName: "balanceOf",
+    chainId: activeChain.id,
     args: address ? [address] : undefined,
     query: { enabled: Boolean(address && quoteAddress) },
   });
@@ -104,6 +117,7 @@ export function ChainTicket({
     address: quoteAddress || undefined,
     abi: erc20Abi,
     functionName: "allowance",
+    chainId: activeChain.id,
     args: address && exchangeAddress ? [address, exchangeAddress] : undefined,
     query: { enabled: Boolean(address && quoteAddress && exchangeAddress) },
   });
@@ -111,8 +125,17 @@ export function ChainTicket({
     address: exchangeAddress || undefined,
     abi: exchangeAbi,
     functionName: tab === "buy" ? "quoteBuy" : "quoteSell",
+    chainId: activeChain.id,
     args: units != null && market.onchainId != null ? [BigInt(market.onchainId), index, units] : undefined,
     query: { enabled: Boolean(units != null && exchangeAddress && market.onchainId != null && !closed) },
+  });
+  const board = useReadContract({
+    address: exchangeAddress || undefined,
+    abi: exchangeAbi,
+    functionName: "outcomeBoard",
+    chainId: activeChain.id,
+    args: market.onchainId != null ? [BigInt(market.onchainId), address ?? "0x0000000000000000000000000000000000000000"] : undefined,
+    query: { enabled: Boolean(exchangeAddress && market.onchainId != null) },
   });
 
   useEffect(() => {
@@ -153,6 +176,7 @@ export function ChainTicket({
     address: helperAddress || undefined,
     abi: hypeSwapAbi,
     functionName: "feeBps",
+    chainId: activeChain.id,
     query: { enabled: Boolean(helperAddress && routeLive) },
   });
   const feeBps = feeRead.data == null ? DEFAULT_SWAP_FEE_BPS : BigInt(feeRead.data);
@@ -163,6 +187,7 @@ export function ChainTicket({
   const hypeQuote = useReadContract({
     address: SWAP_QUOTER,
     abi: quoterAbi,
+    chainId: activeChain.id,
     functionName: "quoteExactOutputSingle",
     args: [
       {
@@ -177,6 +202,7 @@ export function ChainTicket({
   const spotQuote = useReadContract({
     address: SWAP_QUOTER,
     abi: quoterAbi,
+    chainId: activeChain.id,
     functionName: "quoteExactInputSingle",
     args: [
       {
@@ -220,16 +246,20 @@ export function ChainTicket({
             ? "Insufficient balance."
             : null;
 
+  const pool = board.data?.[3];
+  const spotWad = board.data?.[1]?.[index];
+  const localBuy = tab === "buy" && parsed.ok && pool ? quoteBuyFromReserves(pool, index, parsed.units) : null;
+  const chainBuy = tab === "buy" && typeof quoted.data === "bigint" ? quoted.data : null;
+  const buyShares = chainBuy ?? localBuy;
   let quoteLine = "Enter an amount to see the quote.";
-  if (parsed.ok && quoted.data != null) {
-    if (tab === "buy") {
-      const shares = quoted.data as bigint;
-      const avg = shares === 0n ? 0 : Number(units) / Number(shares);
-      quoteLine = `${formatUnits(shares, 6)} shares · avg ${avg.toFixed(3)} ${COLLATERAL_SYMBOL} · fee 0 · max payout ${formatUnits(shares, 6)}`;
-    } else {
-      const row = quoted.data as readonly [bigint, bigint, bigint];
-      quoteLine = `You receive ${formatUnits(row[2], 6)} ${COLLATERAL_SYMBOL} · fee ${formatUnits(row[1], 6)}`;
-    }
+  if (parsed.ok && tab === "buy" && buyShares != null) {
+    quoteLine = buyQuoteLine({ shares: buyShares, investment: parsed.units, spotWad, symbol: COLLATERAL_SYMBOL });
+  } else if (parsed.ok && quoted.data != null && tab === "sell") {
+    const row = quoted.data as readonly [bigint, bigint, bigint];
+    const impact = spotWad != null ? impactPercent(row[2], parsed.units, spotWad) : null;
+    quoteLine = `You receive ${formatUnits(row[2], 6)} ${COLLATERAL_SYMBOL} · fee ${formatUnits(row[1], 6)}${impact ? ` · impact ${impact}` : ""}`;
+  } else if (parsed.ok && quoted.isError && buyShares == null) {
+    quoteLine = "Quote unavailable.";
   }
 
   async function ensureChain() {
@@ -262,12 +292,14 @@ export function ChainTicket({
       (error as Error & { hash?: string }).hash = hash;
       throw error;
     }
-    return hash;
+    return { hash, fill: tradedFill(receipt) };
   }
 
   async function refreshSpend() {
     await allowance.refetch();
     await balance.refetch();
+    await quoted.refetch();
+    await board.refetch();
     await queryClient.invalidateQueries({ queryKey: ["polysium-board"] });
     await queryClient.invalidateQueries({ queryKey: ["last-trades"] });
     await queryClient.invalidateQueries({
@@ -342,7 +374,7 @@ export function ChainTicket({
       await ensureChain();
       if (canSwap && helperAddress && gross != null && hypeMax != null) {
         const deadline = BigInt(Math.floor(Date.now() / 1000) + 10 * 60);
-        const hash = await send(helperAddress, hypeSwapAbi, "swap", [gross, deadline], hypeMax);
+        const { hash } = await send(helperAddress, hypeSwapAbi, "swap", [gross, deadline], hypeMax);
         setAwaitingBuy(true);
         await settleTrade(
           "success",
@@ -356,7 +388,7 @@ export function ChainTicket({
         return;
       }
       if (tab === "buy" && needsApprove) {
-        const hash = await send(quoteAddress, erc20Abi, "approve", [exchangeAddress, parsed.units]);
+        const { hash } = await send(quoteAddress, erc20Abi, "approve", [exchangeAddress, parsed.units]);
         await settleTrade(
           "success",
           () => {
@@ -375,14 +407,19 @@ export function ChainTicket({
           functionName: "quoteBuy",
           args: [BigInt(market.onchainId), index, parsed.units],
         })) as bigint;
-        const hash = await send(exchangeAddress, exchangeAbi, "buy", [
+        const sent = await send(exchangeAddress, exchangeAbi, "buy", [
           BigInt(market.onchainId),
           index,
           parsed.units,
           minAfterSlippage(shares, slippage),
         ]);
         setAwaitingBuy(false);
-        await finishFill({ kind: "buy", outcome: outcome.name, shares, quote: parsed.units }, hash, pending, "Bought");
+        await finishFill(
+          { kind: "buy", outcome: outcome.name, shares: sent.fill?.shares ?? shares, quote: sent.fill?.collateral ?? parsed.units },
+          sent.hash,
+          pending,
+          "Bought",
+        );
       } else {
         const row = (await client!.readContract({
           address: exchangeAddress,
@@ -390,13 +427,18 @@ export function ChainTicket({
           functionName: "quoteSell",
           args: [BigInt(market.onchainId), index, parsed.units],
         })) as readonly [bigint, bigint, bigint];
-        const hash = await send(exchangeAddress, exchangeAbi, "sell", [
+        const sent = await send(exchangeAddress, exchangeAbi, "sell", [
           BigInt(market.onchainId),
           index,
           parsed.units,
           minAfterSlippage(row[2], slippage),
         ]);
-        await finishFill({ kind: "sell", outcome: outcome.name, shares: parsed.units, quote: row[2] }, hash, pending, "Sold");
+        await finishFill(
+          { kind: "sell", outcome: outcome.name, shares: sent.fill?.shares ?? parsed.units, quote: sent.fill?.collateral ?? row[2] },
+          sent.hash,
+          pending,
+          "Sold",
+        );
       }
     } catch (err) {
       setPhase("idle");

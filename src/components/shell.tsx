@@ -13,7 +13,7 @@ import { Mark } from "@/components/mark";
 import { PrivyAccount } from "@/components/privy-account";
 import { ConnectButton } from "@/components/connect-button";
 import { GitHubIcon, XIcon } from "@/components/brand-icons";
-import { showSourceLinks } from "@/lib/public-links";
+import { GITHUB_URL } from "@/lib/public-links";
 import { LaunchMarks } from "@/components/launch-status";
 import { captureReferral } from "@/lib/social/referral";
 import { privyEnabled } from "@/lib/privy";
@@ -194,6 +194,15 @@ function Frame({ children }: { children: ReactNode }) {
             >
               <CircleHelp className="size-4" />
             </Link>
+            <a
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub"
+              className="grid size-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
+            >
+              <GitHubIcon className="size-4" />
+            </a>
           </div>
         </div>
         {nav ? (
@@ -353,17 +362,15 @@ function Frame({ children }: { children: ReactNode }) {
               >
                 <XIcon className="size-4" />
               </a>
-              {showSourceLinks ? (
-                <a
-                  href="https://github.com/0xUIDVenom/Polysium"
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="Polysium on GitHub"
-                  className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
-                >
-                  <GitHubIcon className="size-4" />
-                </a>
-              ) : null}
+              <a
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="GitHub"
+                className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
+              >
+                <GitHubIcon className="size-4" />
+              </a>
             </span>
           </nav>
         </div>
