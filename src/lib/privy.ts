@@ -1,5 +1,6 @@
 import type { PrivyClientConfig } from "@privy-io/react-auth";
 import { activeChain, elysium, elysiumTestnet } from "@/lib/chains";
+import { sourceChains } from "@/lib/zerox-chains";
 
 /**
  * Privy turns on only when VITE_PRIVY_APP_ID is set (Vercel holds the Polysium app id).
@@ -38,5 +39,5 @@ export const privyConfig: PrivyClientConfig = {
     solana: { createOnLogin: "off" },
   },
   defaultChain: activeChain,
-  supportedChains: [activeChain, otherChain],
+  supportedChains: [activeChain, otherChain, ...sourceChains],
 };

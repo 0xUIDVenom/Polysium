@@ -8,6 +8,7 @@ import { activeChain, COLLATERAL_SYMBOL, exchangeAddress, quoteAddress, swapHelp
 import { minAfterSlippage } from "@/lib/outcome-side";
 import { exchangeAbi } from "@/lib/exchange-abi";
 import { useConnectDialog } from "@/lib/connect";
+import { useDepositDialog } from "@/lib/deposit";
 import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
 import { hashQueryKey } from "@/lib/query-key";
 import { centsFromFill, formatUnitsTrim, formatUsd, shortWallet } from "@/lib/trade-format";
@@ -82,6 +83,7 @@ export function ChainTicket({
   const { writeContractAsync } = useWriteContract();
   const client = usePublicClient({ chainId: activeChain.id });
   const setConnectOpen = useConnectDialog((s) => s.setOpen);
+  const setDepositOpen = useDepositDialog((s) => s.setOpen);
   const queryClient = useQueryClient();
   const [amount, setAmount] = useState("");
   const seededAmount = useRef(false);
@@ -611,6 +613,14 @@ export function ChainTicket({
             </a>
           </div>
         </div>
+      ) : null}
+      {tab === "buy" && balance.data === 0n ? (
+        <p className="mt-4 text-center text-xs text-muted">
+          No {COLLATERAL_SYMBOL} in this wallet.{" "}
+          <button type="button" className="font-semibold text-fg underline" onClick={() => setDepositOpen(true)}>
+            Deposit
+          </button>
+        </p>
       ) : null}
       <button
         disabled={busy || closed || (isConnected && (!parsed.ok || Boolean(amountMessage) || (swapWanted && !canSwap && !stepTwo)))}

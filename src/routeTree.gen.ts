@@ -21,6 +21,7 @@ import { Route as RoundsRouteImport } from './routes/rounds'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AdminDeployRouteImport } from './routes/admin.deploy'
 import { Route as ApiHip4RouteImport } from './routes/api.hip4'
+import { Route as ApiZeroxRouteImport } from './routes/api.zerox'
 import { Route as CSlugRouteImport } from './routes/c.$slug'
 import { Route as CallIdRouteImport } from './routes/call.$id'
 import { Route as MarketIdRouteImport } from './routes/market.$id'
@@ -86,6 +87,11 @@ const ApiHip4Route = ApiHip4RouteImport.update({
   path: '/api/hip4',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiZeroxRoute = ApiZeroxRouteImport.update({
+  id: '/api/zerox',
+  path: '/api/zerox',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CSlugRoute = CSlugRouteImport.update({
   id: '/c/$slug',
   path: '/c/$slug',
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
   '/api/hip4': typeof ApiHip4Route
+  '/api/zerox': typeof ApiZeroxRoute
   '/c/$slug': typeof CSlugRoute
   '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
@@ -138,6 +145,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
   '/api/hip4': typeof ApiHip4Route
+  '/api/zerox': typeof ApiZeroxRoute
   '/c/$slug': typeof CSlugRoute
   '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
@@ -157,6 +165,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/admin/deploy': typeof AdminDeployRoute
   '/api/hip4': typeof ApiHip4Route
+  '/api/zerox': typeof ApiZeroxRoute
   '/c/$slug': typeof CSlugRoute
   '/call/$id': typeof CallIdRoute
   '/market/$id': typeof MarketIdRoute
@@ -177,6 +186,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/admin/deploy'
     | '/api/hip4'
+    | '/api/zerox'
     | '/c/$slug'
     | '/call/$id'
     | '/market/$id'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/admin/deploy'
     | '/api/hip4'
+    | '/api/zerox'
     | '/c/$slug'
     | '/call/$id'
     | '/market/$id'
@@ -213,6 +224,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/admin/deploy'
     | '/api/hip4'
+    | '/api/zerox'
     | '/c/$slug'
     | '/call/$id'
     | '/market/$id'
@@ -232,6 +244,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   AdminDeployRoute: typeof AdminDeployRoute
   ApiHip4Route: typeof ApiHip4Route
+  ApiZeroxRoute: typeof ApiZeroxRoute
   CSlugRoute: typeof CSlugRoute
   CallIdRoute: typeof CallIdRoute
   MarketIdRoute: typeof MarketIdRoute
@@ -324,6 +337,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHip4RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/zerox': {
+      id: '/api/zerox'
+      path: '/api/zerox'
+      fullPath: '/api/zerox'
+      preLoaderRoute: typeof ApiZeroxRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/c/$slug': {
       id: '/c/$slug'
       path: '/c/$slug'
@@ -368,6 +388,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   AdminDeployRoute: AdminDeployRoute,
   ApiHip4Route: ApiHip4Route,
+  ApiZeroxRoute: ApiZeroxRoute,
   CSlugRoute: CSlugRoute,
   CallIdRoute: CallIdRoute,
   MarketIdRoute: MarketIdRoute,
