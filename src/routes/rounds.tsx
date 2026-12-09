@@ -1,19 +1,22 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
 import { useAccount, usePublicClient, useReadContract, useSwitchChain, useWriteContract } from "wagmi";
 import { Shell } from "@/components/shell";
-import { activeChain, quoteAddress, roundsAddress } from "@/lib/chains";
+import { RoundsBoard, type RoundPill, useNow } from "@/components/rounds-board";
+import { activeChain, chainTarget, roundsAddress } from "@/lib/chains";
 import { roundsAbi } from "@/lib/elysium-dex";
 import { useConnectDialog } from "@/lib/connect";
-import { explainTxError, parseTradeAmount, txUrl } from "@/lib/tx";
+import { explainTxError, txUrl } from "@/lib/tx";
 import { toast } from "sonner";
+
+const roundsDemo = import.meta.env.VITE_DEMO === "true" && chainTarget !== "mainnet";
 
 export const Route = createFileRoute("/rounds")({
   head: () => ({
     meta: [
-      { title: "Rounds · Polysium" },
-      { name: "description", content: "Five-minute up and down rounds settled from a pool average." },
+      { title: "HYPE Up or Down · 5m · Polysium" },
+      { name: "description", content: "Five-minute HYPE up or down rounds settled from two pool averages." },
     ],
   }),
   component: RoundsPage,
@@ -28,92 +31,84 @@ function RoundsPage() {
 }
 
 function RoundsBody() {
-  const count = useReadContract({
-    address: roundsAddress || undefined,
-    abi: roundsAbi,
-    functionName: "assetCount",
-    query: { enabled: Boolean(roundsAddress), refetchInterval: 15_000 },
-  });
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  if (!roundsAddress) {
-    return (
-      <div className="mx-auto max-w-2xl">
-        <h1 className="text-3xl font-semibold">5-minute rounds</h1>
-        <p className="mt-3 text-sm text-muted">The rounds contract is not deployed. There is no price and no pool to show.</p>
-        <Link to="/" className="mt-6 inline-flex min-h-11 items-center text-sm font-semibold text-glow">Back to markets</Link>
-      </div>
-    );
-  }
-
-  const n = Number(count.data ?? 0n);
-
-  return (
-    <div>
-      <h1 className="text-3xl font-semibold">5-minute rounds</h1>
-      <p className="mt-2 max-w-xl text-sm text-muted">
-        You bet on the next window. Betting closes at the lock, and both 5-minute averages are measured after that. The two pools must agree on the direction. A tie, a one-sided book, or a thin window refunds.
-      </p>
-      {count.isPending ? <div className="mt-6 h-32 animate-pulse rounded-xl bg-surface" /> : null}
-      {count.isError ? <p className="mt-6 text-sm text-down">Round data is unavailable.</p> : null}
-      {n === 0 && !count.isPending ? <p className="mt-6 text-sm text-muted">No assets have been added.</p> : null}
-      <div className="mt-6 grid gap-3 md:grid-cols-2">
-        {Array.from({ length: n }, (_, index) => (
-          <AssetCard key={index} index={index} now={now} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function AssetCard({ index, now }: { index: number; now: number }) {
-  const { address, isConnected, chainId } = useAccount();
+  const now = useNow();
+  const { address, chainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
   const client = usePublicClient({ chainId: activeChain.id });
   const setConnectOpen = useConnectDialog((s) => s.setOpen);
-  const id = useReadContract({
+  const [busy, setBusy] = useState(false);
+  const count = useReadContract({
+    address: roundsAddress || undefined,
+    abi: roundsAbi,
+    functionName: "assetCount",
+    query: { enabled: Boolean(roundsAddress) && !roundsDemo, refetchInterval: 15_000 },
+  });
+  const assetId = useReadContract({
     address: roundsAddress || undefined,
     abi: roundsAbi,
     functionName: "assetIds",
-    args: [BigInt(index)],
+    args: [0n],
+    query: { enabled: Boolean(roundsAddress) && !roundsDemo && Number(count.data ?? 0n) > 0 },
   });
-  const assetId = id.data;
   const asset = useReadContract({
     address: roundsAddress || undefined,
     abi: roundsAbi,
     functionName: "assets",
-    args: assetId ? [assetId] : undefined,
-    query: { enabled: Boolean(assetId) },
+    args: assetId.data ? [assetId.data] : undefined,
+    query: { enabled: Boolean(assetId.data) },
   });
   const next = useReadContract({
     address: roundsAddress || undefined,
     abi: roundsAbi,
     functionName: "nextLock",
-    args: assetId ? [assetId] : undefined,
-    query: { enabled: Boolean(assetId), refetchInterval: 15_000 },
+    args: assetId.data ? [assetId.data] : undefined,
+    query: { enabled: Boolean(assetId.data), refetchInterval: 15_000 },
+  });
+  const fee = useReadContract({
+    address: roundsAddress || undefined,
+    abi: roundsAbi,
+    functionName: "feeBps",
+    query: { enabled: Boolean(roundsAddress) && !roundsDemo },
   });
   const windowSec = asset.data ? Number(asset.data[2]) : 300;
-  const settle = next.data != null && next.data >= BigInt(windowSec) * 3n ? next.data - BigInt(windowSec) * 3n : undefined;
-  const round = useReadContract({
+  const nextLock = roundsDemo || next.data == null ? nextBoundary(now, windowSec) : Number(next.data);
+  const betRound = useReadContract({
     address: roundsAddress || undefined,
     abi: roundsAbi,
     functionName: "roundResult",
-    args: assetId && next.data != null ? [assetId, next.data] : undefined,
-    query: { enabled: Boolean(assetId && next.data != null), refetchInterval: 15_000 },
+    args: assetId.data ? [assetId.data, BigInt(nextLock)] : undefined,
+    query: { enabled: Boolean(assetId.data) && !roundsDemo, refetchInterval: 15_000 },
   });
-  const [amount, setAmount] = useState("1");
-  const [busy, setBusy] = useState(false);
-  const parsed = parseTradeAmount(amount);
-  const row = asset.data;
-  const pot = round.data;
+  const [past, setPast] = useState<RoundPill[]>([]);
 
-  async function send(functionName: "bet" | "claim" | "settle" | "snapshotEnd", args: readonly [unknown, ...unknown[]]) {
-    if (!roundsAddress || !address || !client) {
+  useEffect(() => {
+    if (roundsDemo || !client || !roundsAddress || !assetId.data) return;
+    let cancel = false;
+    const locks = Array.from({ length: 6 }, (_, index) => BigInt(nextLock - (index + 2) * windowSec)).filter((lock) => lock > 0n);
+    void Promise.all(
+      locks.map((lock) =>
+        client.readContract({ address: roundsAddress, abi: roundsAbi, functionName: "roundResult", args: [assetId.data!, lock] }).then((row) => ({ lock: Number(lock), status: Number(row[6]) })),
+      ),
+    )
+      .then((rows) => {
+        if (cancel) return;
+        setPast(
+          rows
+            .filter((row) => row.status === 1 || row.status === 2 || row.status === 3)
+            .map((row) => ({ lock: row.lock, label: clock(row.lock), kind: "past" as const, result: row.status === 1 ? "up" as const : row.status === 2 ? "down" as const : "refund" as const })),
+        );
+      })
+      .catch(() => {
+        if (!cancel) setPast([]);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [client, assetId.data, nextLock, windowSec]);
+
+  async function send(functionName: "bet" | "claim" | "settle" | "snapshotEnd", args: readonly unknown[]) {
+    if (!roundsAddress || !address || !client || !assetId.data) {
       setConnectOpen(true);
       return;
     }
@@ -141,68 +136,89 @@ function AssetCard({ index, now }: { index: number; now: number }) {
     }
   }
 
-  const symbol = row ? String(row[0]) : "…";
-  const paused = row ? Boolean(row[7]) : false;
-  const left = next.data != null ? Math.max(0, Number(next.data) - now) : 0;
-  const betsOpen = left > 0 && !paused;
-  const up = pot ? formatUnits(pot[1], 6) : "0";
-  const down = pot ? formatUnits(pot[2], 6) : "0";
+  const liveLock = nextLock - windowSec;
+  const settleLock = nextLock - windowSec * 3;
+  const paused = Boolean(asset.data?.[7]);
+  const chainUp = betRound.data ? Number(formatUnits(betRound.data[1], 6)) : 0;
+  const chainDown = betRound.data ? Number(formatUnits(betRound.data[2], 6)) : 0;
+  const demo = roundsDemo ? demoPrices(now, nextLock) : null;
+  const pills = roundsDemo ? demoPills(nextLock, windowSec) : chainPills(nextLock, windowSec, past);
 
   return (
-    <article className="rounded-2xl border border-line bg-surface p-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">{symbol}</h2>
-        <span className="text-xs text-muted">{paused ? "Paused" : "Open"}</span>
-      </div>
-      <p className="mt-2 text-sm text-muted">Lock in {left}s. The price windows start then.</p>
-      <p className="mt-1 text-sm text-fg">Up pool {up} USDC · Down pool {down} USDC</p>
-      <input
-        value={amount}
-        onChange={(event) => setAmount(event.target.value)}
-        aria-label={`${symbol} USDC amount`}
-        className="mt-3 h-11 w-full rounded-lg border border-line bg-bg px-3 text-right text-lg"
-      />
-      <div className="mt-3 flex gap-2">
-        <button
-          disabled={busy || !parsed.ok || !assetId || paused || !betsOpen}
-          onClick={() => void send("bet", [assetId, true, parsed.ok ? parsed.units : 0n, "0x"])}
-          className="h-11 flex-1 rounded-lg bg-yes text-sm font-semibold text-yes-fg disabled:opacity-40"
-        >
-          Up
-        </button>
-        <button
-          disabled={busy || !parsed.ok || !assetId || paused || !betsOpen}
-          onClick={() => void send("bet", [assetId, false, parsed.ok ? parsed.units : 0n, "0x"])}
-          className="h-11 flex-1 rounded-lg bg-no text-sm font-semibold text-no-fg disabled:opacity-40"
-        >
-          Down
-        </button>
-      </div>
-      <div className="mt-3 flex gap-2">
-        <button
-          disabled={busy || !assetId || settle == null}
-          onClick={() => settle != null && void send("snapshotEnd", [assetId, settle, "0x"])}
-          className="h-11 flex-1 rounded-lg border border-line text-sm font-semibold disabled:opacity-40"
-        >
-          Snapshot
-        </button>
-        <button
-          disabled={busy || !assetId || settle == null}
-          onClick={() => settle != null && void send("settle", [assetId, settle, "0x"])}
-          className="h-11 flex-1 rounded-lg border border-line text-sm font-semibold disabled:opacity-40"
-        >
-          Settle
-        </button>
-        <button
-          disabled={busy || !assetId || settle == null}
-          onClick={() => settle != null && void send("claim", [assetId, settle])}
-          className="h-11 flex-1 rounded-lg bg-primary text-sm font-semibold text-primary-ink disabled:opacity-40"
-        >
-          Claim
-        </button>
-      </div>
-      {quoteAddress ? null : <p className="mt-2 text-xs text-muted">USDC address is not configured.</p>}
-      {!isConnected ? <p className="mt-2 text-xs text-muted">Connect a wallet to bet.</p> : null}
-    </article>
+    <RoundsBoard
+      demo={roundsDemo}
+      deployed={Boolean(roundsAddress) && !roundsDemo}
+      symbol="HYPE"
+      paused={paused}
+      priceToBeat={demo?.target ?? null}
+      current={demo?.current ?? null}
+      series={demo?.series ?? null}
+      countdown={Math.max(0, nextLock - now)}
+      rangeLabel={rangeLabel(liveLock, liveLock + windowSec * 2)}
+      betClosesLabel={clock(nextLock)}
+      betRangeLabel={`${clock(nextLock)}–${clock(nextLock + windowSec * 2)}`}
+      upPool={demo?.up ?? chainUp}
+      downPool={demo?.down ?? chainDown}
+      feeBps={fee.data != null ? Number(fee.data) : 300}
+      minMoveBps={asset.data ? Number(asset.data[3]) : 10}
+      walletCap={asset.data ? Number(formatUnits(asset.data[4], 6)) : 2}
+      roundCap={asset.data ? Number(formatUnits(asset.data[5], 6)) : 8}
+      pills={pills}
+      canBet={!paused && now < nextLock && (roundsDemo || Boolean(assetId.data))}
+      busy={busy}
+      onBet={(up, units) => {
+        if (roundsDemo) {
+          toast("Demo only. A mainnet bet is sent after HYPE rounds are added.");
+          return;
+        }
+        void send("bet", [assetId.data, up, units, "0x"]);
+      }}
+      onSettle={() => !roundsDemo && settleLock > 0 && void send("settle", [assetId.data, BigInt(settleLock), "0x"])}
+      onSnapshot={() => !roundsDemo && settleLock > 0 && void send("snapshotEnd", [assetId.data, BigInt(settleLock), "0x"])}
+      onClaim={() => !roundsDemo && settleLock > 0 && void send("claim", [assetId.data, BigInt(settleLock)])}
+    />
   );
+}
+
+function nextBoundary(now: number, windowSec: number) {
+  const mod = now % windowSec;
+  return mod === 0 ? now + windowSec : now + (windowSec - mod);
+}
+
+function clock(unix: number) {
+  return new Date(unix * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+}
+
+function rangeLabel(start: number, end: number) {
+  const day = new Date(start * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${day}, ${clock(start)}–${clock(end)} UTC`;
+}
+
+function chainPills(nextLock: number, windowSec: number, past: RoundPill[]): RoundPill[] {
+  const live = nextLock - windowSec;
+  const upcoming = [0, 1, 2].map((step) => {
+    const lock = nextLock + step * windowSec;
+    return { lock, label: clock(lock), kind: step === 0 ? "next" as const : "later" as const };
+  });
+  return [{ lock: live, label: clock(live), kind: "live" }, ...upcoming, ...past];
+}
+
+function demoPills(nextLock: number, windowSec: number): RoundPill[] {
+  const past = [1, 2, 3, 4].map((step) => {
+    const lock = nextLock - (step + 1) * windowSec;
+    const result = step % 3 === 0 ? "refund" : step % 2 === 0 ? "down" : "up";
+    return { lock, label: clock(lock), kind: "past" as const, result: result as "up" | "down" | "refund" };
+  });
+  return [...chainPills(nextLock, windowSec, []), ...past];
+}
+
+function demoPrices(now: number, nextLock: number) {
+  const target = 58.94;
+  const current = 59.18 + Math.sin(now / 18) * 0.08;
+  const series = Array.from({ length: 36 }, (_, index) => {
+    const t = index / 35;
+    return target + (current - target) * t + Math.sin(index / 4) * 0.03;
+  });
+  const tilt = (nextLock + now) % 7;
+  return { target, current, series, up: 6.4 + tilt / 10, down: 3.1 };
 }
