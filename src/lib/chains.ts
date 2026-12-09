@@ -46,6 +46,8 @@ function deployedAddr(value: string): `0x${string}` | "" {
 
 export const exchangeAddress = addr("VITE_EXCHANGE_ADDRESS") || (chainTarget === "mainnet" ? deployedAddr(deployed.exchange) : "");
 export const quoteAddress = addr("VITE_QUOTE_ADDRESS") || (chainTarget === "mainnet" ? deployedAddr(deployed.quote) : "");
+export const swapHelperAddress =
+  addr("VITE_SWAP_HELPER") || (chainTarget === "mainnet" ? deployedAddr(deployed.swapHelper ?? "") : "");
 export const exchangeConfigured = Boolean(exchangeAddress && quoteAddress);
 export const mainnetBeta =
   chainTarget === "mainnet" && String(import.meta.env.VITE_MAINNET_BETA ?? "true").toLowerCase() !== "false";

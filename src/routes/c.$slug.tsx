@@ -3,7 +3,7 @@ import { Shell } from "@/components/shell";
 import { DenseCard } from "@/components/board";
 import { categoryLabel } from "@/lib/markets";
 import { useCatalog } from "@/lib/catalog";
-import { isHypeMarket, tierForSlug } from "@/config/tiers";
+import { isHypeMarket, isKntqMarket, tierForSlug } from "@/config/tiers";
 import { formatQuote, useTierStats } from "@/lib/tier-stats";
 import { tierGate } from "@/components/tier-bar";
 
@@ -37,6 +37,29 @@ function CategoryBody({ slug }: { slug: string }) {
     if (isHypeMarket(market)) return false;
     return market.category === slug;
   });
+
+  if (slug === "elysium") {
+    const elysiumMarkets = catalog.markets.filter((market) => isKntqMarket(market));
+    return (
+      <div>
+        <h1 className="text-3xl font-semibold">KNTQ · Elysium</h1>
+        <p className="mt-2 max-w-xl text-sm text-muted">KNTQ markets show here after the owner creates them on the exchange.</p>
+        {catalog.status === "loading" ? <div className="mt-6 h-40 animate-pulse rounded-xl bg-surface" /> : null}
+        {catalog.status === "error" ? (
+          <div className="mt-8 text-center">
+            <p className="text-sm text-muted">Couldn't load markets.</p>
+            <button className="mt-4 min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-ink" onClick={() => catalog.refetch()}>Retry</button>
+          </div>
+        ) : null}
+        {catalog.status !== "error" && elysiumMarkets.length === 0 ? <p className="mt-8 text-sm text-muted">No KNTQ markets on the exchange yet.</p> : null}
+        {elysiumMarkets.length > 0 ? (
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {elysiumMarkets.map((market) => <DenseCard key={market.id} market={market} />)}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   if (!tier) {
     return (

@@ -21,6 +21,7 @@ const ART: Record<string, string> = {
   commodities: "/art/oil.jpg",
   finance: "/art/chip.jpg",
   mentions: "/art/speaker.jpg",
+  elysium: "/icons/categories/elysium.svg",
 };
 
 const TONES: Tone[] = ["up", "info", "series", "down"];
@@ -67,8 +68,10 @@ function summaryOf(raw: Summary | readonly unknown[]): Summary {
   };
 }
 
-function slugFor(onchainId: number) {
+function slugFor(onchainId: number, question = "") {
   const rows = deployed.markets ?? [];
+  const byQuestion = question ? rows.find((row) => row.question === question) : undefined;
+  if (byQuestion) return byQuestion.id;
   return rows.find((row) => row.onchainId === onchainId)?.id ?? String(onchainId);
 }
 
@@ -103,7 +106,7 @@ export function mapChainMarket(
     };
   });
   return {
-    id: slugFor(id),
+    id: slugFor(id, summary.question),
     onchainId: id,
     title: summary.question,
     category: summary.category || "crypto",

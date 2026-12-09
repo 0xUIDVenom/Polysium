@@ -11,6 +11,45 @@ export const MIN_SEED = 40_000_000n;
 
 export const LAUNCH_IDS = ["hype-ge-60-dec22", "hype-ge-58-dec31"] as const;
 
+/** Live HYPE markets on the exchange: $40 seed, $400 market cap, resolver is the owner wallet. */
+export const LIVE_SEED = 40_000_000n;
+export const LIVE_MARKET_CAP = 400_000_000n;
+/** 16:00 UTC on Dec 31, 2026. Same instant as the live HYPE Dec 31 market. */
+export const KNTQ_END_TIME = 1_798_732_800n;
+export const KNTQ_RESOLUTION =
+  "Resolution source: the KNTQ/USDC price on Kinetiq/HyperEVM at that time.";
+
+export type KntqMarket = LaunchMarket & { strike: string };
+
+export function kntqMarkets(): KntqMarket[] {
+  const rules = (strike: string) =>
+    `YES if the KNTQ/USDC price on Kinetiq/HyperEVM at 16:00 UTC on Dec 31, 2026 is above $${strike}. A print equal to $${strike} is NO. ${KNTQ_RESOLUTION}`;
+  return [
+    {
+      id: "kntq-above-020-dec31",
+      question: "Will KNTQ trade above $0.20 on Dec 31, 2026 at 16:00 UTC?",
+      rules: rules("0.20"),
+      category: "elysium",
+      tag: "KNTQ",
+      source: KNTQ_RESOLUTION,
+      endTime: KNTQ_END_TIME,
+      priceWad: 450_000_000_000_000_000n,
+      strike: "0.20",
+    },
+    {
+      id: "kntq-above-015-dec31",
+      question: "Will KNTQ trade above $0.15 on Dec 31, 2026 at 16:00 UTC?",
+      rules: rules("0.15"),
+      category: "elysium",
+      tag: "KNTQ",
+      source: KNTQ_RESOLUTION,
+      endTime: KNTQ_END_TIME,
+      priceWad: 720_000_000_000_000_000n,
+      strike: "0.15",
+    },
+  ];
+}
+
 /**
  * Gas units from an Anvil fork of Elysium on 9 Dec 2026. eth_gasPrice was 0.50025 gwei.
  * createMarket uses the larger of the two creates. The page multiplies by the live gas price.

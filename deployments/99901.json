@@ -6,6 +6,7 @@
   "resolver": "0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd",
   "owner": "0x4b29ccfbe2e4c48861aafba97a6ce8d77b9328fd",
   "deployBlock": "20517842",
+  "swapHelper": "",
   "hypePlanned": 4,
   "markets": [
     {
@@ -17,6 +18,16 @@
       "id": "hype-ge-58-dec31",
       "onchainId": 1,
       "question": "Will HYPE be at or above $58 at 16:00 UTC on Dec 31, 2026?"
+    },
+    {
+      "id": "kntq-above-020-dec31",
+      "onchainId": 2,
+      "question": "Will KNTQ trade above $0.20 on Dec 31, 2026 at 16:00 UTC?"
+    },
+    {
+      "id": "kntq-above-015-dec31",
+      "onchainId": 3,
+      "question": "Will KNTQ trade above $0.15 on Dec 31, 2026 at 16:00 UTC?"
     }
   ]
 }

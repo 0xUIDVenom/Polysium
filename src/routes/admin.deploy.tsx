@@ -4,16 +4,20 @@ import { type Abi, type Address, type Hash, createPublicClient, createWalletClie
 import { Shell } from "@/components/shell";
 import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
 import {
-  GAS_UNITS,
   LAUNCH_CHAIN_ID,
   LAUNCH_OWNER,
   LAUNCH_USDC,
   deploymentJson,
   exchangeDeployArtifact,
   gasUnitsTotal,
+  kntqMarkets,
   launchCaps,
   launchMarkets,
+  LIVE_MARKET_CAP,
+  LIVE_SEED,
 } from "@/lib/admin-deploy";
+import swapDeploy from "@/lib/swap-deploy.json";
+import { HELPER_STORE, RESERVE_STORE, SAFE_STORE, SWAP_POOL_ID, SWAP_ROUTER } from "@/lib/swap-route";
 
 export const Route = createFileRoute("/admin/deploy")({
   head: () => ({
@@ -27,11 +31,37 @@ export const Route = createFileRoute("/admin/deploy")({
 });
 
 const MARKETS = launchMarkets();
+const KNTQ = kntqMarkets();
 const ABI = exchangeDeployArtifact.abi as Abi;
+const reserveArtifact = swapDeploy.feeReserve as { bytecode: `0x${string}`; abi: Abi };
+const helperArtifact = swapDeploy.hypeSwap as { bytecode: `0x${string}`; abi: Abi };
+const ownerAbi = [
+  {
+    type: "function",
+    name: "owner",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+] as const;
+
+function isAddress(value: string): value is Address {
+  return /^0x[a-fA-F0-9]{40}$/.test(value);
+}
 const ZERO = "0x0000000000000000000000000000000000000000";
 const STORE = "polysium.admin-deploy.v1";
 
 const erc20Abi = [
+  {
+    type: "function",
+    name: "allowance",
+    stateMutability: "view",
+    inputs: [
+      { name: "owner", type: "address" },
+      { name: "spender", type: "address" },
+    ],
+    outputs: [{ name: "", type: "uint256" }],
+  },
   {
     type: "function",
     name: "approve",
@@ -116,6 +146,15 @@ function DeployPage() {
   const [hypeBalance, setHypeBalance] = useState(0n);
   const [checks, setChecks] = useState<CheckRow[]>([]);
   const [copied, setCopied] = useState(false);
+  const [feeReserve, setFeeReserve] = useState("");
+  const [swapHelper, setSwapHelper] = useState("");
+  const [safeOwner, setSafeOwner] = useState<string>(LAUNCH_OWNER);
+  const [eoaAck, setEoaAck] = useState(false);
+  const [ownerCode, setOwnerCode] = useState<"idle" | "checking" | "safe" | "eoa" | "unread">("idle");
+  const [reserveOwnerRead, setReserveOwnerRead] = useState("");
+  const [swapOwnerRead, setSwapOwnerRead] = useState("");
+  const [kntqIds, setKntqIds] = useState<Record<string, string>>({});
+  const [kntqAllowance, setKntqAllowance] = useState<bigint | null>(null);
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
   const ownerOk = same(account, LAUNCH_OWNER);
@@ -135,12 +174,76 @@ function DeployPage() {
         setDeployBlock(saved.deployBlock || "0");
         setCreated(saved.markets ?? []);
       }
+      setFeeReserve(localStorage.getItem(RESERVE_STORE) || "");
+      setSwapHelper(localStorage.getItem(HELPER_STORE) || "");
+      setSafeOwner(localStorage.getItem(SAFE_STORE) || LAUNCH_OWNER);
     } catch {
       /* a bad local value just means the form starts empty */
     }
     void publicClient.getGasPrice().then(setGasPrice).catch(() => setGasPrice(0n));
     void publicClient.getBalance({ address: LAUNCH_OWNER }).then(setHypeBalance).catch(() => setHypeBalance(0n));
   }, []);
+
+  useEffect(() => {
+    if (!isAddress(safeOwner)) {
+      setOwnerCode("idle");
+      return;
+    }
+    let cancelled = false;
+    setOwnerCode("checking");
+    void publicClient
+      .getCode({ address: safeOwner })
+      .then((code) => {
+        if (cancelled) return;
+        setOwnerCode(code && code !== "0x" ? "safe" : "eoa");
+      })
+      .catch(() => {
+        if (!cancelled) setOwnerCode("unread");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [safeOwner]);
+
+  useEffect(() => {
+    if (!exchange || !account) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const count = (await publicClient.readContract({
+          address: exchange as Address,
+          abi: ABI,
+          functionName: "marketCount",
+        })) as bigint;
+        const found: Record<string, string> = {};
+        for (let i = 0; i < Number(count); i++) {
+          const summary = (await publicClient.readContract({
+            address: exchange as Address,
+            abi: ABI,
+            functionName: "summary",
+            args: [BigInt(i)],
+          })) as { question: string };
+          const match = KNTQ.find((market) => market.question === summary.question);
+          if (match) found[match.id] = String(i);
+        }
+        const allowance = (await publicClient.readContract({
+          address: LAUNCH_USDC,
+          abi: erc20Abi,
+          functionName: "allowance",
+          args: [account as Address, exchange as Address],
+        })) as bigint;
+        if (!cancelled) {
+          setKntqIds(found);
+          setKntqAllowance(allowance);
+        }
+      } catch {
+        if (!cancelled) setKntqAllowance(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [exchange, account, note]);
 
   function remember(next: Saved) {
     setExchange(next.exchange);
@@ -300,6 +403,108 @@ function DeployPage() {
     if (!receipt) return;
     const next = [...created, { id: market.id, marketId: (before as bigint).toString(), hash: receipt.transactionHash }];
     remember({ exchange, deployBlock, markets: next });
+  }
+
+  async function readOwner(contract: Address) {
+    const owner = await publicClient.readContract({ address: contract, abi: ownerAbi, functionName: "owner" });
+    return String(owner);
+  }
+
+  const ownerAllowed = ownerCode === "safe" || (ownerCode === "eoa" && eoaAck);
+
+  async function deployReserve() {
+    if (!isAddress(safeOwner) || !ownerAllowed) return;
+    const receipt = await run("Deploy fee reserve", () =>
+      wallet().deployContract({
+        abi: reserveArtifact.abi,
+        bytecode: reserveArtifact.bytecode,
+        args: [LAUNCH_USDC, safeOwner],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!receipt?.contractAddress) return;
+    setFeeReserve(receipt.contractAddress);
+    localStorage.setItem(RESERVE_STORE, receipt.contractAddress);
+    const owner = await readOwner(receipt.contractAddress).catch(() => "");
+    setReserveOwnerRead(owner);
+    setNote(owner ? `Fee reserve owner() is ${owner}.` : `Fee reserve ${receipt.contractAddress}.`);
+  }
+
+  async function deployHelper() {
+    if (!feeReserve || !isAddress(safeOwner) || !ownerAllowed) return;
+    const receipt = await run("Deploy HypeSwap", () =>
+      wallet().deployContract({
+        abi: helperArtifact.abi,
+        bytecode: helperArtifact.bytecode,
+        args: [LAUNCH_USDC, SWAP_ROUTER, feeReserve as Address, safeOwner],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!receipt?.contractAddress) return;
+    setSwapHelper(receipt.contractAddress);
+    localStorage.setItem(HELPER_STORE, receipt.contractAddress);
+    const owner = await readOwner(receipt.contractAddress).catch(() => "");
+    setSwapOwnerRead(owner);
+    setNote(owner ? `HypeSwap owner() is ${owner}.` : `HypeSwap ${receipt.contractAddress}.`);
+  }
+
+  const kntqNeed = LIVE_SEED * BigInt(KNTQ.filter((market) => !kntqIds[market.id]).length);
+
+  async function approveKntq() {
+    if (!exchange || kntqNeed === 0n) return;
+    const receipt = await run("Approve KNTQ seed", () =>
+      wallet().writeContract({
+        address: LAUNCH_USDC,
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [exchange as Address, kntqNeed],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt) setNote(`Approved ${dollars(kntqNeed)} USDC for the KNTQ seeds.`);
+  }
+
+  async function createKntq(index: number) {
+    if (!exchange) return;
+    const market = KNTQ[index];
+    if (!market || kntqIds[market.id]) return;
+    if (index > 0 && !kntqIds[KNTQ[0]?.id ?? ""]) return;
+    const before = (await publicClient.readContract({
+      address: exchange as Address,
+      abi: ABI,
+      functionName: "marketCount",
+    })) as bigint;
+    const receipt = await run(`Create ${market.id}`, () =>
+      wallet().writeContract({
+        address: exchange as Address,
+        abi: ABI,
+        functionName: "createMarket",
+        args: [
+          market.question,
+          market.rules,
+          market.category,
+          market.tag,
+          ["Yes", "No"],
+          false,
+          market.endTime,
+          account as Address,
+          0,
+          0,
+          LIVE_SEED,
+          LIVE_MARKET_CAP,
+          market.source,
+          market.priceWad,
+        ],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (!receipt) return;
+    setKntqIds((current) => ({ ...current, [market.id]: before.toString() }));
+    setNote(`Created ${market.question} as market ${before.toString()}.`);
   }
 
   async function refreshChecks() {
@@ -508,6 +713,103 @@ function DeployPage() {
               >
                 {copied ? "Copied" : "Copy JSON"}
               </Action>
+            </div>
+          </Step>
+
+          <Step n="7" title="Deploy HypeSwap">
+            <p className="text-sm text-muted">
+              HypeSwap only swaps. Native HYPE goes through Uniswap v4 router {SWAP_ROUTER}, pool {SWAP_POOL_ID}, the hookless 0.30% HYPE/USDC pool. The contract takes 0.30% (immutable cap 1%) and sends all of it to the fee reserve, then sends the USDC to the trader. The trader buys from their own wallet, so the $10 wallet cap stays on that wallet. You sign both deploys. This page does not hold a key.
+            </p>
+            <p className="mt-2 text-sm text-muted">
+              The field starts as 0x4b29CcFBE2E4C48861AAfbA97A6ce8D77b9328fd. An EOA can own the contracts for now. Transfer ownership to a Safe later. The new owner has to accept. Fee, reserve, and FeeReserve payout changes wait 2 days. Renounce is disabled.
+            </p>
+            <label className="mt-3 block text-sm">
+              <span className="font-semibold text-fg">Cash's Safe</span>
+              <input
+                value={safeOwner}
+                spellCheck={false}
+                onChange={(event) => {
+                  const next = event.target.value.trim();
+                  setSafeOwner(next);
+                  setEoaAck(false);
+                  try {
+                    localStorage.setItem(SAFE_STORE, next);
+                  } catch {
+                    /* the field still holds the address for this visit */
+                  }
+                }}
+                className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-[#8B9CFF]"
+              />
+            </label>
+            {ownerCode === "checking" ? <p className="mt-2 text-sm text-muted">Reading code at that address.</p> : null}
+            {ownerCode === "eoa" ? (
+              <div className="mt-2">
+                <p className="text-sm text-down">This address has no code. It is an EOA, not a Safe.</p>
+                <label className="mt-2 flex items-start gap-2 text-sm text-fg">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={eoaAck}
+                    onChange={(event) => setEoaAck(event.target.checked)}
+                  />
+                  <span>I understand: temporary EOA owner, will transfer to a Safe later</span>
+                </label>
+              </div>
+            ) : null}
+            {ownerCode === "safe" ? <p className="mt-2 text-sm text-up">That address has code.</p> : null}
+            {ownerCode === "unread" ? <p className="mt-2 text-sm text-down">Could not read code for that address.</p> : null}
+            {account && safeOwner.toLowerCase() === account.toLowerCase() ? (
+              <p className="mt-2 text-sm text-down">That is the signing wallet. The owner should be Cash's Safe.</p>
+            ) : null}
+            {feeReserve ? <p className="mt-2 break-all text-sm text-fg">Fee reserve {feeReserve}</p> : null}
+            {reserveOwnerRead ? <p className="mt-1 break-all text-sm text-fg">Fee reserve owner() {reserveOwnerRead}</p> : null}
+            {swapHelper ? <p className="mt-2 break-all text-sm text-fg">HypeSwap {swapHelper}</p> : null}
+            {swapOwnerRead ? <p className="mt-1 break-all text-sm text-fg">HypeSwap owner() {swapOwnerRead}</p> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Action
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !ownerAllowed}
+                onClick={() => void deployReserve()}
+              >
+                Deploy fee reserve
+              </Action>
+              <Action
+                disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !feeReserve || !ownerAllowed}
+                onClick={() => void deployHelper()}
+              >
+                Deploy HypeSwap
+              </Action>
+            </div>
+          </Step>
+
+          <Step n="8" title="Add markets">
+            <p className="text-sm text-muted">
+              Two KNTQ markets on the exchange that is already live. Each one uses the same $40 seed and $400 market cap as the two HYPE markets. The resolver is {LAUNCH_OWNER}, the wallet you sign with. You resolve them by hand.
+            </p>
+            <p className="mt-2 text-sm text-fg">
+              Seed {dollars(LIVE_SEED)} USDC per market. Both markets need {dollars(LIVE_SEED * 2n)} USDC before the creates.
+              {kntqAllowance != null ? ` Current allowance ${dollars(kntqAllowance)}.` : ""}
+            </p>
+            <ul className="mt-3 space-y-2 text-sm text-muted">
+              {KNTQ.map((market) => (
+                <li key={market.id}>
+                  <span className="text-fg">{market.question}</span>
+                  <span className="mt-0.5 block">{market.rules}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Action disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !exchange || kntqNeed === 0n || (kntqAllowance != null && kntqAllowance >= kntqNeed)} onClick={() => void approveKntq()}>
+                {kntqNeed === 0n ? "Seeds already created" : `Approve ${dollars(kntqNeed)} USDC`}
+              </Action>
+              {KNTQ.map((market, index) => (
+                <Action
+                  key={market.id}
+                  disabled={!account || !ownerOk || !onMainnet || Boolean(busy) || !exchange || Boolean(kntqIds[market.id]) || (index > 0 && !kntqIds[KNTQ[0]?.id ?? ""]) || kntqAllowance == null || kntqAllowance < LIVE_SEED}
+                  onClick={() => void createKntq(index)}
+                >
+                  {kntqIds[market.id] ? `${market.strike} created` : `Create $${market.strike}`}
+                </Action>
+              ))}
             </div>
           </Step>
         </ol>
