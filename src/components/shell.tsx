@@ -5,13 +5,15 @@ import { formatUnits } from "viem";
 import { erc20Abi } from "viem";
 import { useAccount, useConnect, useConnectors, useDisconnect, useReadContract, useSwitchChain } from "wagmi";
 import { CATEGORIES, categoryLabel } from "@/lib/markets";
-import { activeChain, COLLATERAL_SYMBOL, mainnetBeta, quoteAddress } from "@/lib/chains";
+import { activeChain, COLLATERAL_SYMBOL, quoteAddress } from "@/lib/chains";
 import { CatalogProvider, useCatalog } from "@/lib/catalog";
 import { useConnectDialog } from "@/lib/connect";
 import { namedWallets } from "@/lib/wagmi";
 import { Mark } from "@/components/mark";
 import { PrivyAccount } from "@/components/privy-account";
-import { NotificationBell } from "@/components/social/ui";
+import { ConnectButton } from "@/components/connect-button";
+import { GitHubIcon, XIcon } from "@/components/brand-icons";
+import { LaunchMarks } from "@/components/launch-status";
 import { captureReferral } from "@/lib/social/referral";
 import { privyEnabled } from "@/lib/privy";
 import { CategoryIcon } from "@/components/asset-icon";
@@ -74,15 +76,15 @@ function Frame({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-bg text-fg pb-16 md:pb-0">
-      {mainnetBeta ? (
-        <div className="border-b border-line bg-surface px-4 py-2 text-center text-xs font-semibold text-fg">
-          Mainnet beta, low caps
-        </div>
-      ) : null}
       <header className="sticky top-0 z-40 border-b border-line bg-bg/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
+        <div className="border-b border-line">
+          <div className="mx-auto flex max-w-7xl items-center px-4 py-1.5">
+            <LaunchMarks token />
+          </div>
+        </div>
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-4 sm:gap-3">
           <button
-            className="grid size-10 place-items-center rounded-full md:hidden"
+            className="grid size-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg md:hidden"
             onClick={() => setNav((v) => !v)}
             aria-label={nav ? "Close menu" : "Open menu"}
           >
@@ -112,13 +114,12 @@ function Frame({ children }: { children: ReactNode }) {
             <kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-faint">/</kbd>
             {q && hits.length > 0 ? <Hits hits={hits} onPick={() => setQ("")} /> : null}
           </div>
-          <div className="ml-auto flex items-center gap-2 md:ml-3">
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
             <CollateralBalance />
-            <NotificationBell />
             {wrongNetwork ? (
               <button
                 onClick={() => switchChain({ chainId: activeChain.id })}
-                className="h-10 rounded-lg bg-down px-4 text-sm font-semibold text-white"
+                className="inline-flex h-10 items-center rounded-full bg-down px-4 text-sm font-semibold text-white"
               >
                 Wrong network
               </button>
@@ -128,7 +129,7 @@ function Frame({ children }: { children: ReactNode }) {
               <div className="relative">
                 <button
                   onClick={() => setAccountOpen((v) => !v)}
-                  className="h-10 rounded-lg border border-line px-3 text-sm font-semibold tabular-nums"
+                  className="inline-flex h-10 items-center rounded-full border border-line px-3 text-sm font-semibold tabular-nums"
                 >
                   {address.slice(0, 6)}…{address.slice(-4)}
                 </button>
@@ -162,15 +163,22 @@ function Frame({ children }: { children: ReactNode }) {
                 ) : null}
               </div>
             ) : (
-              <button
-                onClick={() => setConnectOpen(true)}
-                className="h-10 rounded-full bg-primary px-4 text-sm font-semibold text-primary-ink"
-              >
-                Connect wallet
-              </button>
+              <ConnectButton onClick={() => setConnectOpen(true)} />
             )}
-            <span className="rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-glow uppercase">Beta</span>
-            <Link to="/docs" aria-label="Help" className="grid size-10 place-items-center text-muted hover:text-fg">
+            <a
+              href="https://x.com/0x_Polysium"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Polysium on X"
+              className="grid size-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
+            >
+              <XIcon className="size-4" />
+            </a>
+            <Link
+              to="/docs"
+              aria-label="Help"
+              className="grid size-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
+            >
               <CircleHelp className="size-4" />
             </Link>
           </div>
@@ -289,15 +297,18 @@ function Frame({ children }: { children: ReactNode }) {
         <Link to="/portfolio" className="grid place-items-center text-xs font-semibold text-muted">Profile</Link>
       </nav>
       <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Mark className="mark-glow size-6" />
+        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <Mark className="mark-glow mt-0.5 size-6" />
             <div>
               <p className="text-sm font-semibold">Polysium</p>
-              <p className="text-xs text-muted">Outcome markets on Elysium. No leverage, no liquidations.</p>
+              <p className="mt-1 text-sm leading-relaxed text-fg">
+                Trade the outcome. Settle in USDC. Prediction markets on Elysium.
+              </p>
+              <p className="mt-1 text-xs text-muted">No leverage, no liquidations.</p>
             </div>
           </div>
-          <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+          <nav className="flex w-full shrink-0 flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted sm:w-auto" aria-label="Footer">
             <Link to="/portfolio" className="hover:text-fg">Portfolio</Link>
             <Link to="/docs" className="hover:text-fg">Docs</Link>
             <Link to="/terms" className="hover:text-fg">Risk</Link>
@@ -305,9 +316,27 @@ function Frame({ children }: { children: ReactNode }) {
             <a className="hover:text-fg" href={explorer} target="_blank" rel="noreferrer">
               Explorer
             </a>
-            <a className="hover:text-fg" href="https://x.com/0x_Polysium" target="_blank" rel="noreferrer">
-              @0x_Polysium
-            </a>
+            <span className="mx-1 hidden h-4 w-px bg-line sm:inline-block" aria-hidden />
+            <span className="ml-auto inline-flex items-center gap-1 sm:ml-0">
+              <a
+                href="https://x.com/0x_Polysium"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Polysium on X"
+                className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
+              >
+                <XIcon className="size-4" />
+              </a>
+              <a
+                href="https://github.com/0xUIDVenom/Polysium"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Polysium on GitHub"
+                className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-fg"
+              >
+                <GitHubIcon className="size-4" />
+              </a>
+            </span>
           </nav>
         </div>
       </footer>

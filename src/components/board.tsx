@@ -6,7 +6,8 @@ import { AssetIcon } from "@/components/asset-icon";
 import { PriceChart } from "@/components/price-chart";
 import { useCatalog } from "@/lib/catalog";
 import { HotCallsCard, TopCallersCard } from "@/components/social/ui";
-import { categoryOpen, isHypeMarket, isKntqMarket } from "@/config/tiers";
+import { categoryOpen, isKntqMarket, isLaunchListed } from "@/config/tiers";
+import { LaunchMarks } from "@/components/launch-status";
 
 const savedKey = "polysium-saved";
 
@@ -109,8 +110,7 @@ export function DenseCard({ market }: { market: Market }) {
 export function HomeBoard() {
   const catalog = useCatalog();
   const markets = catalog.markets.filter((market) => {
-    if (isHypeMarket(market)) return categoryOpen("hype");
-    if (isKntqMarket(market)) return true;
+    if (isLaunchListed(market)) return true;
     if (market.category === "crypto" || market.category === "sports") return categoryOpen(market.category);
     return false;
   });
@@ -134,15 +134,19 @@ export function HomeBoard() {
 
   if (catalog.status === "unconfigured" || (catalog.status === "ready" && markets.length === 0)) {
     return (
-      <div className="rounded-xl border border-line px-4 py-16 text-center">
-        <h1 className="text-2xl font-semibold">Launching soon</h1>
-        <p className="mt-2 text-sm text-muted">Markets show up here after they exist on Elysium.</p>
+      <div>
+        <LaunchMarks token className="mb-4" />
+        <div className="rounded-xl border border-line px-4 py-16 text-center">
+          <h1 className="text-2xl font-semibold">Launching soon</h1>
+          <p className="mt-2 text-sm text-muted">Markets show up here after they exist on Elysium.</p>
+        </div>
       </div>
     );
   }
 
   return (
     <div>
+      <LaunchMarks token className="mb-4" />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         {featured ? <Featured market={featured} index={feature} total={featuredPool.length} onPrev={() => setFeature((n) => (n + featuredPool.length - 1) % featuredPool.length)} onNext={() => setFeature((n) => (n + 1) % featuredPool.length)} pool={featuredPool} /> : <div className="shimmer h-80 rounded-xl" />}
         <aside className="space-y-4">

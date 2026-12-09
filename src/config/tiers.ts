@@ -26,6 +26,39 @@ export function isKntqMarket(market: { id: string; title: string; tag: string; c
   return market.tag === "KNTQ" || market.category === "elysium" || market.id.toLowerCase().includes("kntq") || /\bKNTQ\b/.test(market.title);
 }
 
+export type LaunchMarket = { id: string; title: string; tag: string; category?: string };
+
+/** Markets the home board lists for this launch: open HYPE, plus KNTQ once it is on the board. */
+export function isLaunchListed(market: LaunchMarket) {
+  if (isHypeMarket(market)) return categoryOpen("hype");
+  if (isKntqMarket(market)) return true;
+  return false;
+}
+
+export function plannedKntqCount(rows: { id: string; question?: string }[] | undefined) {
+  return (rows ?? []).filter((row) => /kntq/i.test(row.id) || /\bKNTQ\b/.test(row.question ?? "")).length;
+}
+
+/** Count markets that are actually listed. Planned KNTQ rows do not count until they are listed. */
+export function launchOpenNote(markets: LaunchMarket[], plannedKntq: number) {
+  let hype = 0;
+  let kntq = 0;
+  for (const market of markets) {
+    if (!isLaunchListed(market)) continue;
+    if (isKntqMarket(market) && !isHypeMarket(market)) kntq += 1;
+    else hype += 1;
+  }
+  const total = hype + kntq;
+  if (total === 0) return "";
+  const parts: string[] = [];
+  if (hype) parts.push(`${hype} HYPE`);
+  if (kntq) parts.push(`${kntq} KNTQ`);
+  const noun = total === 1 ? "market" : "markets";
+  const open = `${parts.join(" and ")} ${noun} open.`;
+  if (plannedKntq > kntq) return `${open} KNTQ coming.`;
+  return open;
+}
+
 export function tierForSlug(slug: string): Tier | null {
   if (slug === "hype") return TIERS[0] ?? null;
   return TIERS.find((tier) => tier.filters.includes(slug)) ?? null;

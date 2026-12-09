@@ -1,4 +1,10 @@
 {
   "installCommand": "npm ci --legacy-peer-deps",
-  "buildCommand": "VITE_DEMO=false VITE_CHAIN=mainnet VITE_ELYSIUM_RPC_URL=https://rpc.elysium.kinetiq.xyz npm run build"
+  "buildCommand": "VITE_DEMO=false VITE_CHAIN=mainnet VITE_ELYSIUM_RPC_URL=https://rpc.elysium.kinetiq.xyz npm run build",
+  "headers": [
+    {
+      "source": "/token.json",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    }
+  ]
 }
