@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, toHex } from "viem";
+import { type Abi, type Address, type Hash, createPublicClient, createWalletClient, custom, formatUnits, http, keccak256, toBytes, toHex } from "viem";
 import { Shell } from "@/components/shell";
 import { deployBlock as recordedBlock, elysium, exchangeAddress as recordedExchange } from "@/lib/chains";
+import { HYPE_USDC_POOL, POOL_MANAGER } from "@/lib/elysium-dex";
+import roundsArtifact from "@/lib/rounds-deploy.json";
 import {
   LAUNCH_CHAIN_ID,
   LAUNCH_OWNER,
@@ -155,6 +157,11 @@ function DeployPage() {
   const [swapOwnerRead, setSwapOwnerRead] = useState("");
   const [kntqIds, setKntqIds] = useState<Record<string, string>>({});
   const [kntqAllowance, setKntqAllowance] = useState<bigint | null>(null);
+  const [roundsAddr, setRoundsAddr] = useState("");
+  const [roundWallet, setRoundWallet] = useState("");
+  const [roundGlobal, setRoundGlobal] = useState("");
+  const [roundMin, setRoundMin] = useState("");
+  const hypeId = keccak256(toBytes("HYPE"));
 
   const caps = useMemo(() => launchCaps(seed, marketCap, walletCap, globalCap), [seed, marketCap, walletCap, globalCap]);
   const ownerOk = same(account, LAUNCH_OWNER);
@@ -566,6 +573,35 @@ function DeployPage() {
     }
   }
 
+  const roundCaps = /^[0-9]+$/.test(roundWallet) && /^[0-9]+$/.test(roundGlobal) && /^[0-9]+$/.test(roundMin) && BigInt(roundWallet || "0") > 0n && BigInt(roundGlobal || "0") >= BigInt(roundWallet || "0") && BigInt(roundMin || "0") > 0n;
+
+  async function deployRounds() {
+    const receipt = await run("Deploy rounds", () =>
+      wallet().deployContract({
+        abi: roundsArtifact.abi as Abi,
+        bytecode: roundsArtifact.bytecode as `0x${string}`,
+        args: [LAUNCH_USDC, POOL_MANAGER],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+    if (receipt?.contractAddress) setRoundsAddr(receipt.contractAddress);
+  }
+
+  async function addHypeAsset() {
+    if (!roundsAddr || !roundCaps) return;
+    await run("Add HYPE", () =>
+      wallet().writeContract({
+        address: roundsAddr as Address,
+        abi: roundsArtifact.abi as Abi,
+        functionName: "addAsset",
+        args: [hypeId, "HYPE", HYPE_USDC_POOL, true, 18, 0, "0x0000000000000000000000000000000000000000000000000000000000000000", 600, BigInt(roundWallet), BigInt(roundGlobal), BigInt(roundMin)],
+        chain: elysium,
+        account: account as Address,
+      }),
+    );
+  }
+
   const json = exchange
     ? JSON.stringify(
         deploymentJson({
@@ -813,6 +849,27 @@ function DeployPage() {
             </div>
           </Step>
         </ol>
+
+        <section className="mt-8 rounded-2xl border border-line p-4">
+          <h2 className="text-lg font-semibold text-fg">5-minute rounds</h2>
+          <p className="mt-2 text-sm text-muted">
+            Caps and the minimum pool liquidity are required. Nothing is filled in. HYPE uses the verified 0.30% USDC pool. Other assets are added later from this page. See docs/ROUNDS-ASSETS.md.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <Field label="Round wallet cap" hint="10000000 = $10" value={roundWallet} onChange={setRoundWallet} />
+            <Field label="Round global cap" hint="2000000000 = $2,000" value={roundGlobal} onChange={setRoundGlobal} />
+            <Field label="Min pool liquidity" hint="raw active liquidity, required" value={roundMin} onChange={setRoundMin} />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Action disabled={!canSend || Boolean(roundsAddr)} onClick={() => void deployRounds()}>
+              Deploy rounds
+            </Action>
+            <Action disabled={!canSend || !roundsAddr || !roundCaps} onClick={() => void addHypeAsset()}>
+              Add HYPE rounds
+            </Action>
+          </div>
+          {roundsAddr ? <p className="mt-2 break-all text-sm text-fg">Rounds {roundsAddr}</p> : null}
+        </section>
 
         {busy ? <p className="mt-4 text-sm text-fg">Waiting for {busy}…</p> : null}
         {note ? <p className="mt-2 text-sm text-up">{note}</p> : null}
