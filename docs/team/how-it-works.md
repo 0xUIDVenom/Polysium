@@ -5,7 +5,7 @@
 ## What Polysium is
 Polysium is a prediction market on Elysium. You trade shares in the outcome of a question. Each share pays 1 collateral unit if the outcome happens and 0 if it does not.
 
-Elysium is an Arbitrum Orbit Layer 2 that settles to HyperEVM and uses HYPE for gas. Polysium mirrors the design of Hyperliquid's HIP-4 outcome markets. Polysium is independent of Hyperliquid and Kinetiq.
+Elysium is an Arbitrum Orbit Layer 2 that settles to HyperEVM and uses HYPE for gas. HIP-4 mirroring coming. Polysium is independent of Hyperliquid and Kinetiq.
 
 Pricing is a constant-product pool over complete sets, because an EVM does not have HyperCore's matcher. Prices stay in (0, 1) and sum to 1. Opening is free. Selling and redeeming pay the market fee, which defaults to 0.
 

@@ -14,7 +14,7 @@ Binary and multi-outcome markets: buying, selling, positions, and claiming after
 Elysium, an Arbitrum Orbit Layer 2 that settles to HyperEVM. Mainnet chain ID 99901. Testnet chain ID 99801. Gas is paid in HYPE.
 
 **Is Polysium affiliated with Hyperliquid or Kinetiq?**
-No. Polysium is independent. It mirrors the HIP-4 outcome-market design and runs on Elysium.
+No. Polysium is independent and runs on Elysium. HIP-4 mirroring coming.
 
 **Who creates the markets?**
 The Polysium team. There is no permissionless market creation at launch.

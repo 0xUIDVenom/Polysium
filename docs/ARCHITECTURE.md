@@ -2,7 +2,7 @@
 
 Polysium lists fully collateralized outcome markets on Elysium.
 
-Hyperliquid HIP-4 prices Yes and No on a merged order book inside HyperCore. That matcher is not available on an Arbitrum Orbit EVM. Polysium keeps the HIP-4 payoff model and prices shares with a constant-product pool:
+Hyperliquid HIP-4 prices Yes and No on a merged order book inside HyperCore. That matcher is not available on an Arbitrum Orbit EVM. HIP-4 mirroring coming. Polysium prices shares with a constant-product pool:
 
 - Locking 1 collateral unit mints one share of every outcome (a complete set).
 - Spot price of outcome i is `(1 / reserve_i) / sum(1 / reserve_j)`. Prices sit in (0, 1) and sum to 1.

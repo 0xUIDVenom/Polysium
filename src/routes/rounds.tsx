@@ -71,24 +71,29 @@ function RoundsBody() {
     functionName: "feeBps",
     query: { enabled: Boolean(roundsAddress) && !roundsDemo },
   });
+  const hasContract = Boolean(roundsAddress) && !roundsDemo;
+  const assetCount = count.isSuccess ? Number(count.data ?? 0n) : null;
+  const live = roundsDemo || (hasContract && assetCount != null && assetCount > 0 && Boolean(assetId.data));
+  const comingSoon = !live;
   const windowSec = asset.data ? Number(asset.data[2]) : 300;
-  const nextLock = roundsDemo || next.data == null ? nextBoundary(now, windowSec) : Number(next.data);
+  const nextLock = now == null ? null : roundsDemo || next.data == null ? nextBoundary(now, windowSec) : Number(next.data);
   const betRound = useReadContract({
     address: roundsAddress || undefined,
     abi: roundsAbi,
     functionName: "roundResult",
-    args: assetId.data ? [assetId.data, BigInt(nextLock)] : undefined,
-    query: { enabled: Boolean(assetId.data) && !roundsDemo, refetchInterval: 15_000 },
+    args: assetId.data && nextLock != null ? [assetId.data, BigInt(nextLock)] : undefined,
+    query: { enabled: Boolean(assetId.data) && nextLock != null && !roundsDemo, refetchInterval: 15_000 },
   });
   const [past, setPast] = useState<RoundPill[]>([]);
 
   useEffect(() => {
-    if (roundsDemo || !client || !roundsAddress || !assetId.data) return;
+    if (roundsDemo || !live || nextLock == null || !client || !roundsAddress || !assetId.data) return;
+    const rounds = roundsAddress;
     let cancel = false;
     const locks = Array.from({ length: 6 }, (_, index) => BigInt(nextLock - (index + 2) * windowSec)).filter((lock) => lock > 0n);
     void Promise.all(
       locks.map((lock) =>
-        client.readContract({ address: roundsAddress, abi: roundsAbi, functionName: "roundResult", args: [assetId.data!, lock] }).then((row) => ({ lock: Number(lock), status: Number(row[6]) })),
+        client.readContract({ address: rounds, abi: roundsAbi, functionName: "roundResult", args: [assetId.data!, lock] }).then((row) => ({ lock: Number(lock), status: Number(row[6]) })),
       ),
     )
       .then((rows) => {
@@ -105,7 +110,7 @@ function RoundsBody() {
     return () => {
       cancel = true;
     };
-  }, [client, assetId.data, nextLock, windowSec]);
+  }, [client, assetId.data, live, nextLock, windowSec]);
 
   async function send(functionName: "bet" | "claim" | "settle" | "snapshotEnd", args: readonly unknown[]) {
     if (!roundsAddress || !address || !client || !assetId.data) {
@@ -157,42 +162,44 @@ function RoundsBody() {
     }
   }
 
-  const liveLock = nextLock - windowSec;
-  const settleLock = nextLock - windowSec * 3;
+  const liveLock = nextLock == null ? 0 : nextLock - windowSec;
+  const settleLock = nextLock == null ? 0 : nextLock - windowSec * 3;
   const paused = Boolean(asset.data?.[7]);
   const chainUp = betRound.data ? Number(formatUnits(betRound.data[1], 6)) : 0;
   const chainDown = betRound.data ? Number(formatUnits(betRound.data[2], 6)) : 0;
-  const demo = roundsDemo ? demoPrices(now, nextLock) : null;
-  const pills = roundsDemo ? demoPills(nextLock, windowSec) : chainPills(nextLock, windowSec, past);
+  const demo = roundsDemo && now != null && nextLock != null ? demoPrices(now, nextLock) : null;
+  const pills = !live || nextLock == null ? [] : roundsDemo ? demoPills(nextLock, windowSec) : chainPills(nextLock, windowSec, past);
 
   return (
     <RoundsBoard
       demo={roundsDemo}
-      deployed={Boolean(roundsAddress) && !roundsDemo}
+      comingSoon={comingSoon}
+      deployed={live}
       symbol="HYPE"
       paused={paused}
-      priceToBeat={demo?.target ?? null}
-      current={demo?.current ?? null}
-      series={demo?.series ?? null}
-      countdown={Math.max(0, nextLock - now)}
-      rangeLabel={rangeLabel(liveLock, liveLock + windowSec * 2)}
-      betClosesLabel={clock(nextLock)}
-      betRangeLabel={`${clock(nextLock)}–${clock(nextLock + windowSec * 2)}`}
-      upPool={demo?.up ?? chainUp}
-      downPool={demo?.down ?? chainDown}
+      priceToBeat={comingSoon ? null : (demo?.target ?? null)}
+      current={comingSoon ? null : (demo?.current ?? null)}
+      series={comingSoon ? null : (demo?.series ?? null)}
+      countdown={live && nextLock != null && now != null ? Math.max(0, nextLock - now) : null}
+      rangeLabel={comingSoon ? "Coming soon" : nextLock == null ? "" : rangeLabel(liveLock, liveLock + windowSec * 2)}
+      betClosesLabel={comingSoon || nextLock == null ? "" : clock(nextLock)}
+      betRangeLabel={comingSoon || nextLock == null ? "" : `${clock(nextLock)}–${clock(nextLock + windowSec * 2)}`}
+      upPool={comingSoon ? 0 : (demo?.up ?? chainUp)}
+      downPool={comingSoon ? 0 : (demo?.down ?? chainDown)}
       feeBps={fee.data != null ? Number(fee.data) : 300}
       minMoveBps={asset.data ? Number(asset.data[3]) : 10}
       walletCap={asset.data ? Number(formatUnits(asset.data[4], 6)) : 2}
       roundCap={asset.data ? Number(formatUnits(asset.data[5], 6)) : 8}
       pills={pills}
-      canBet={!paused && now < nextLock && (roundsDemo || Boolean(assetId.data))}
+      canBet={live && now != null && nextLock != null && !paused && now < nextLock}
       busy={busy}
-      betLockLabel={clock(nextLock)}
+      betLockLabel={comingSoon || nextLock == null ? "" : clock(nextLock)}
       onBet={(up, units) => {
         if (roundsDemo) {
           toast("Demo only. A mainnet bet is sent after HYPE rounds are added.");
           return;
         }
+        if (nextLock == null) return;
         void send("bet", [assetId.data, BigInt(nextLock), up, units, "0x"]);
       }}
       onSettle={() => !roundsDemo && settleLock > 0 && void send("settle", [assetId.data, BigInt(settleLock), "0x"])}
